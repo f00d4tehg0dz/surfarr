@@ -1,0 +1,11 @@
+{
+  "name": "Toonami",
+  "channelNumber": 113,
+  "yamlFile": "toonami.yaml",
+  "category": "Shows",
+  "enabled": true,
+  "settings": {
+    "shuffle": true,
+    "includeCommercials": false
+  }
+}
