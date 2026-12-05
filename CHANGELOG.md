@@ -13,6 +13,7 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 ### Fixed
 - Live channels whose stream only offers separate video and audio (Warner Bros. Classics) failed with "Requested format is not available". They play now (#10).
 - The MTV Classics and 80s/90s Commercials packs were filtered down to nothing when synced from their lists.
+- Self-hosted API: `import-live.js` marked a live channel offline whenever YouTube gave no answer about it. Only a stream YouTube reports as ended goes offline now, and `--prune` retires the ones that are gone for good.
 
 ## [2.1.2] - 2026-11-19
 

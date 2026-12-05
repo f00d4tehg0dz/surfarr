@@ -73,7 +73,7 @@ Then press **Sync Now** in Settings. A channel turns on as soon as it has episod
 | `node scripts/import-yaml.js --file 90s-cartoons.yaml` | Import one list |
 | `node scripts/import-yaml.js --dry-run --verbose` | Show what would be imported and what the filter drops |
 | `node scripts/import-plugins.js` | Import the community channel packs from `plugin-repo/` |
-| `node scripts/import-live.js` | Import 24/7 live streams from `live-channels.yaml` |
+| `node scripts/import-live.js` | Import 24/7 live streams from `live-channels.yaml`. Add `--prune` to retire streams that have ended for good |
 | `node src/jobs/maintenance.js --dry-run` | Check for removed and private videos without changing anything |
 
 The same [house rules](Channels#house-rules) apply to your imports: English only, no compilations, and a minimum episode length you can change with `HOUSE_RULE_MIN_MINUTES`.
