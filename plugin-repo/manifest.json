@@ -177,6 +177,18 @@
       "configFile": "80s-90s-commercials.json",
       "tags": ["commercials", "80s", "90s", "nostalgia"],
       "icon": "📼"
+    },
+    {
+      "id": "toonami",
+      "name": "Toonami",
+      "description": "Cartoon Network's Toonami as it aired: full broadcast blocks with the bumpers and commercials left in.",
+      "author": "surfarr",
+      "channelNumber": 113,
+      "yamlFile": "toonami.yaml",
+      "configFile": "toonami.json",
+      "category": "Shows",
+      "tags": ["toonami", "anime", "cartoon-network", "90s", "00s"],
+      "icon": "🚀"
     }
   ]
 }
