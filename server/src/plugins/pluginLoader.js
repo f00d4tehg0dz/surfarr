@@ -9,6 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const appConfig = require('../config');
+const contentFilter = require('../content/contentFilter');
 
 // Installed plugin configs (PLUGINS_DIR env, default <repo>/plugins).
 const PLUGINS_DIR = appConfig.pluginsDir;
@@ -56,6 +57,37 @@ function parseYamlFile(filePath) {
   }
 
   return entries;
+}
+
+// What kind of channel a plugin is, for the content filter. Without it a
+// plugin is treated as episodic "Shows" and anything under 15 minutes is cut,
+// which empties a channel of music videos or commercials.
+//   "category": "Music Videos"   (any name from contentFilter's profiles)
+// A few loose spellings and "tags" are accepted too.
+const CATEGORY_ALIASES = {
+  music: 'Music Videos', 'music video': 'Music Videos', musicvideos: 'Music Videos', mtv: 'Music Videos',
+  commercial: 'Commercials', ads: 'Commercials', adverts: 'Commercials',
+  bumper: 'Bumpers', promos: 'Bumpers', idents: 'Bumpers',
+  themes: 'Theme Songs', 'theme song': 'Theme Songs', intros: 'Theme Songs',
+  trailer: 'Trailers', cartoon: 'Cartoons', animation: 'Cartoons', anime: 'Cartoons',
+  movie: 'Movies', films: 'Movies', sitcom: 'Sitcoms', comedy: 'Sitcoms',
+  documentaries: 'Documentary', talk: 'Talk TV', 'late night': 'Talk TV', special: 'Specials', show: 'Shows',
+};
+
+function resolveCategory(config, file) {
+  const known = Object.keys(contentFilter.CATEGORY_PROFILES);
+  const norm = (v) => String(v).toLowerCase().replace(/[-_]+/g, ' ').trim();
+  const lookup = (v) => known.find((k) => norm(k) === norm(v)) || CATEGORY_ALIASES[norm(v)] || null;
+  if (typeof config.category === 'string' && config.category.trim()) {
+    const hit = lookup(config.category);
+    if (hit) return hit;
+    console.warn(`[Plugin] ${file}: unknown "category" "${config.category}". Use one of: ${known.join(', ')}`);
+  }
+  for (const tag of Array.isArray(config.tags) ? config.tags : []) {
+    const hit = lookup(tag);
+    if (hit) return hit;
+  }
+  return null;
 }
 
 function extractLiveVideoId(url) {
@@ -177,7 +209,7 @@ function loadPlugins() {
         configFile: file,
         videoSources,
         // Optional: content-filter profile ("Cartoons", "Commercials"…)
-        category: typeof config.category === 'string' ? config.category : null,
+        category: resolveCategory(config, file),
       },
       cachedVideos: [],
       lastVideoSync: null,

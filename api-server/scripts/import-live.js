@@ -14,6 +14,9 @@
  *   node scripts/import-live.js                 # import + refresh all
  *   node scripts/import-live.js --dry-run       # resolve only, no DB writes
  *   node scripts/import-live.js --check         # only refresh isOnline/videoId of existing channels
+ *   node scripts/import-live.js --prune         # also retire streams that ended for good: their line is
+ *                                               # commented out in the YAML and the channel is switched off
+ *   node scripts/import-live.js --unknown-online  # channels YouTube gave no answer for count as online
  *   node scripts/import-live.js --file other.yaml
  *
  * When a stream has ended and the YAML entry (or the stored channel) carries
@@ -32,6 +35,8 @@ const mongoose = require('mongoose');
 const args = process.argv.slice(2);
 const isDryRun = args.includes('--dry-run');
 const checkOnly = args.includes('--check');
+const doPrune = args.includes('--prune');
+const unknownOnline = args.includes('--unknown-online');
 const fileArg = args.includes('--file') ? args[args.indexOf('--file') + 1] : null;
 
 const YTDLP_PATH = [process.env.YTDLP_PATH, ...(process.platform === 'win32' ? [path.join(__dirname, 'yt-dlp_x86.exe'), path.join(__dirname, 'yt-dlp.exe')] : []), 'yt-dlp']
@@ -164,6 +169,56 @@ async function resolveStream(url) {
   };
 }
 
+// Second opinion from the watch page when yt-dlp can't tell (it returns no
+// live_status when YouTube holds back the player data, e.g. on a bot check).
+// → true (live), false (ended), null (still can't tell)
+async function pageSaysLive(videoId) {
+  try {
+    const res = await fetch(`https://www.youtube.com/watch?v=${videoId}&hl=en`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.8',
+        Cookie: 'CONSENT=YES+cb; SOCS=CAI',
+      },
+      signal: AbortSignal.timeout(15000),
+    });
+    const html = await res.text();
+    if (!/"videoDetails":\{"videoId":"[\w-]{11}"/.test(html)) return null;
+    if (/"isLiveNow":true/.test(html) || /"isLive":true/.test(html)) return true;
+    if (/"isLiveNow":false/.test(html) || /"isLiveContent":false/.test(html)) return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// YouTube said in so many words that the stream is over
+const ENDED_STATUSES = new Set(['was_live', 'post_live', 'not_live']);
+
+// Comment out the lines of streams that have ended for good, so the next
+// import doesn't keep checking them.
+function pruneYaml(filePath, ended) {
+  const numbers = new Set(ended.map((e) => e.channelNumber));
+  const ids = new Set(ended.map((e) => e.videoId).filter(Boolean));
+  const today = new Date().toISOString().slice(0, 10);
+  const raw = fs.readFileSync(filePath, 'utf8');
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  let n = 0;
+  const out = raw.split(/\r?\n/).map((line) => {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) return line;
+    const num = (t.match(/^(\d{3,4})\s*-/) || [])[1];
+    const id = extractVideoId((t.match(/https?:\/\/\S+/) || [''])[0]);
+    if ((num && numbers.has(parseInt(num, 10))) || (!num && id && ids.has(id))) {
+      n++;
+      return `# ended ${today}: ${t}`;
+    }
+    return line;
+  });
+  if (n) fs.writeFileSync(filePath, out.join(eol));
+  return n;
+}
+
 // A channel's "/live" URL redirects to its current stream (if any)
 async function findCurrentStream(channelUrl) {
   if (!channelUrl) return null;
@@ -203,6 +258,8 @@ async function main() {
   console.log(`   ${entries.length} live channel(s) to process\n`);
 
   let online = 0;
+  const ended = [];   // over, and the channel has no new stream
+  const unknown = []; // YouTube wouldn't say
   for (const e of entries) {
     console.log(`▶ CH ${e.channelNumber} ${e.name || e.url}`);
     let resolved = await resolveStream(e.isChannelUrl ? e.url.replace(/\/+$/, '') + '/live' : e.url);
@@ -210,11 +267,31 @@ async function main() {
     if (!resolved.ok) {
       console.log(`   ✗ yt-dlp: ${resolved.error} — status unknown, keeping previous state`);
     } else if (!resolved.isLive) {
-      console.log(`   ⚠ stream is not live (${resolved.liveStatus}) — looking for the channel's current stream`);
-      const current = await findCurrentStream(resolved.channelUrl || e.youtubeChannel);
-      if (current) {
-        console.log(`   ↪ found current stream ${current.videoId} "${current.title}"`);
-        resolved = current;
+      // Three answers, not two: live, ended, or "YouTube didn't say". Only
+      // an explicit ended status may take a channel off the air.
+      let state = ENDED_STATUSES.has(resolved.liveStatus) ? 'ended' : 'unknown';
+      if (state === 'unknown') {
+        const page = await pageSaysLive(resolved.videoId || e.videoId);
+        if (page === true) {
+          resolved.isLive = true;
+          state = 'live';
+          console.log('   ✓ yt-dlp gave no live status, the watch page says it is live');
+        } else if (page === false) {
+          state = 'ended';
+        }
+      }
+      if (state !== 'live') {
+        console.log(`   ⚠ stream is ${state === 'ended' ? 'over' : 'in an unknown state'} (${resolved.liveStatus}) — looking for the channel's current stream`);
+        const current = await findCurrentStream(resolved.channelUrl || e.youtubeChannel);
+        if (current) {
+          console.log(`   ↪ found current stream ${current.videoId} "${current.title}"`);
+          resolved = current;
+        } else if (state === 'ended') {
+          ended.push({ channelNumber: e.channelNumber, name: e.name || resolved.uploader || '', videoId: resolved.videoId || e.videoId, why: resolved.liveStatus });
+        } else {
+          unknown.push({ channelNumber: e.channelNumber, name: e.name || resolved.uploader || '' });
+          resolved.statusUnknown = true;
+        }
       }
     }
 
@@ -233,11 +310,15 @@ async function main() {
       // Only an explicit "not live" from YouTube marks a channel offline. A
       // yt-dlp failure (network, bot check, old binary) says nothing about the
       // stream, so keep the previous state (default: online).
-      isOnline: resolved.ok ? resolved.isLive : (e.prevOnline !== false),
+      // The same goes for a stream YouTube returned no live status for.
+      isOnline: !resolved.ok || resolved.statusUnknown
+        ? (unknownOnline ? true : e.prevOnline !== false)
+        : resolved.isLive,
       lastChecked: new Date(),
     };
     if (doc.isOnline) online++;
-    console.log(`   ${doc.isOnline ? '🟢 LIVE' : '🔴 offline'}  ${doc.name}  [${doc.videoId}]  ${doc.uploader ? '— ' + doc.uploader : ''}`);
+    const mark = resolved.ok && resolved.statusUnknown ? (doc.isOnline ? '🟡 unknown, kept online' : '🟡 unknown, kept offline') : doc.isOnline ? '🟢 LIVE' : '🔴 offline';
+    console.log(`   ${mark}  ${doc.name}  [${doc.videoId}]  ${doc.uploader ? '— ' + doc.uploader : ''}`);
 
     if (!doc.videoId) {
       console.log('   ✗ no video id — skipped');
@@ -256,7 +337,9 @@ async function main() {
       }
       await LiveChannel.findOneAndUpdate(
         { channelNumber: e.channelNumber },
-        { $set: doc, $setOnInsert: { enabled: true, category: 'Live', tags: [] } },
+        // Listed in the YAML = wanted: a channel retired by --prune comes
+        // back when its line does. --check leaves the switch alone.
+        { $set: checkOnly ? doc : { ...doc, enabled: true }, $setOnInsert: checkOnly ? { enabled: true, category: 'Live', tags: [] } : { category: 'Live', tags: [] } },
         { upsert: true, new: true }
       );
     }
@@ -264,6 +347,26 @@ async function main() {
   }
 
   console.log(`\n✅ ${entries.length} live channels processed, ${online} currently online${isDryRun ? ' (dry run — nothing written)' : ''}`);
+
+  if (unknown.length) {
+    console.log(`\n🟡 ${unknown.length} with no answer from YouTube (state kept as it was): ${unknown.map((u) => u.channelNumber).join(', ')}`);
+    console.log('   Usually a bot check on this server: set YTDLP_COOKIES, or run again later. --unknown-online puts them back on air.');
+  }
+  if (ended.length) {
+    console.log(`\n🔴 ${ended.length} ended with no new stream on their channel:`);
+    for (const x of ended) console.log(`   CH ${x.channelNumber} ${x.name} [${x.videoId}] (${x.why})`);
+    if (!doPrune) {
+      console.log('   Run with --prune to retire them (comments out their YAML lines, switches the channels off).');
+    } else if (checkOnly) {
+      console.log('   --prune needs the YAML, it does nothing with --check.');
+    } else if (isDryRun) {
+      console.log('   [dry run] --prune would retire these.');
+    } else {
+      const n = pruneYaml(YAML_PATH, ended);
+      await LiveChannel.updateMany({ channelNumber: { $in: ended.map((x) => x.channelNumber) } }, { $set: { enabled: false, isOnline: false } });
+      console.log(`   Retired ${ended.length}: ${n} line(s) commented out in ${path.basename(YAML_PATH)}, channels switched off.`);
+    }
+  }
   if (!isDryRun) await mongoose.disconnect();
 }
 

@@ -21,6 +21,7 @@
       "channelNumber": 111,
       "yamlFile": "mtv-classics.yaml",
       "configFile": "mtv-classics.json",
+      "category": "Music Videos",
       "tags": ["music", "90s", "80s", "mtv"],
       "icon": "🎵"
     },
@@ -175,6 +176,7 @@
       "channelNumber": 106,
       "yamlFile": "80s-90s-commercials.yaml",
       "configFile": "80s-90s-commercials.json",
+      "category": "Commercials",
       "tags": ["commercials", "80s", "90s", "nostalgia"],
       "icon": "📼"
     },

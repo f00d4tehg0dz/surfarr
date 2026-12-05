@@ -52,7 +52,8 @@ const CATEGORY_BY_TAG = {
   kids: 'Kids', children: 'Kids', preschool: 'Kids',
   drama: 'Drama', documentary: 'Documentary', documentaries: 'Documentary',
   'talk-tv': 'Talk TV', talk: 'Talk TV', 'late-night': 'Talk TV', 'talk-show': 'Talk TV',
-  'theme-songs': 'Theme Songs', themes: 'Theme Songs', trailers: 'Trailers', music: 'Theme Songs',
+  'theme-songs': 'Theme Songs', themes: 'Theme Songs', trailers: 'Trailers',
+  music: 'Music Videos', 'music-videos': 'Music Videos', mtv: 'Music Videos',
   'game-shows': 'Shows', shows: 'Shows',
 };
 function categoryForPlugin(plugin) {

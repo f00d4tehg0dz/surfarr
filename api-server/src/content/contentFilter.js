@@ -41,6 +41,8 @@ const CATEGORY_PROFILES = {
   Bumpers:       { minSeconds: 3,  maxSeconds: 4 * 3600, shortForm: true },
   'Theme Songs': { minSeconds: 10, maxSeconds: 3600,     shortForm: true, themes: true },
   Trailers:      { minSeconds: 15, maxSeconds: 1800,     shortForm: true, trailers: true },
+  // Music videos: a few minutes each, never "episodes" (plugin channels)
+  'Music Videos': { minSeconds: 60, maxSeconds: 3600,    shortForm: true },
 };
 
 const DEFAULT_PROFILE = { minSeconds: 60, maxSeconds: 8 * 3600, episodic: false };
