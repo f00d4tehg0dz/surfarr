@@ -2,6 +2,7 @@
   "name": "MTV Classics",
   "channelNumber": 111,
   "yamlFile": "plugin-repo/mtv-classics.yaml",
+  "category": "Music Videos",
   "enabled": true,
   "settings": {
     "shuffle": true,

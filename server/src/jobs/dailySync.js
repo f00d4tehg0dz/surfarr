@@ -109,6 +109,12 @@ async function syncPluginChannel(channel) {
       });
       if (dropped.length) {
         console.log(`[Sync]   ${source.showName || source.url}: filtered ${dropped.length}/${listed.length} non-show videos`);
+        // Everything gone, and for being short: this is a channel of short
+        // videos that hasn't said so. Tell the user how to say so.
+        const short = dropped.filter((d) => /under \d+ min|too short|clip/i.test(d.filterReason || '')).length;
+        if (!kept.length && short >= dropped.length / 2) {
+          console.warn(`[Sync]   "${channel.name}" is being filtered as ${filterCategory}, which needs episode-length videos. For music videos, commercials or other short videos add "category": "Music Videos" (or "Commercials", "Bumpers", "Theme Songs", "Trailers") to the plugin's .json file, then sync again.`);
+        }
       }
       const videos = kept;
       let added = 0;

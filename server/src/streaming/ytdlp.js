@@ -277,14 +277,24 @@ async function resolveYouTubeUrl(videoId, quality) {
   };
 }
 
-// Live streams: prefer a single muxed HLS rendition — one input, no DASH
-// pairing, and FFmpeg can stream-copy it straight into MPEG-TS.
-const LIVE_FORMAT_MAP = {
-  '360p': 'best[height<=360][protocol^=m3u8]/best[height<=360]/best[protocol^=m3u8]/best',
-  '480p': 'best[height<=480][protocol^=m3u8]/best[height<=480]/best[protocol^=m3u8]/best',
-  '720p': 'best[height<=720][protocol^=m3u8]/best[height<=720]/best[protocol^=m3u8]/best',
-  '1080p': 'best[height<=1080][protocol^=m3u8]/best[height<=1080]/best[protocol^=m3u8]/best',
-};
+// Live streams: prefer a single muxed HLS rendition — one input, and FFmpeg
+// can stream-copy it straight into MPEG-TS. When the stream has none, fall
+// back to its best video + best audio as two inputs.
+const LIVE_FORMAT_MAP = Object.fromEntries(
+  [360, 480, 720, 1080].map((h) => [
+    `${h}p`,
+    [
+      `best[height<=${h}][protocol^=m3u8]`,
+      `best[height<=${h}]`,
+      // Some live streams have no muxed rendition at all, only video-only
+      // and audio-only HLS. Pair them: FFmpeg takes two inputs fine.
+      `bestvideo[height<=${h}]+bestaudio`,
+      'best[protocol^=m3u8]',
+      'best',
+      'bestvideo+bestaudio',
+    ].join('/'),
+  ])
+);
 
 /**
  * Resolve a YouTube LIVE stream into an FFmpeg input (usually an HLS URL).

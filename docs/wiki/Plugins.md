@@ -50,6 +50,35 @@ Short clips are cut by the house rules. If your channel is made of short pieces,
 
 Run a sync (*Settings → Sync Now*) and the channel appears.
 
+### Music videos, commercials and other short videos
+
+A plugin is treated as a channel of full episodes unless you say otherwise, so anything under 15 minutes is filtered out. A channel of music videos would come up empty, with `filtered 61/61 non-show videos` in the log.
+
+Add a `category` to the config file to tell SurfArr what the channel is:
+
+```json
+{
+  "name": "MTV",
+  "channelNumber": 611,
+  "yamlFile": "mtv.yaml",
+  "category": "Music Videos"
+}
+```
+
+| `category` | Use it for |
+|---|---|
+| `Music Videos` | Music videos |
+| `Commercials` | Ad breaks, commercial blocks |
+| `Bumpers` | Station idents, promos |
+| `Theme Songs` | Intros and themes |
+| `Trailers` | Trailers |
+| `Shows` (default), `Sitcoms`, `Drama`, `Cartoons`, `Kids`, `Documentary`, `Talk TV`, `Specials` | Full episodes |
+| `Movies` | Feature films |
+
+The first five are the short-video categories: nothing is cut for being short. The rest follow the [house rules](Channels#house-rules).
+
+`category` goes in the `.json` file, not in an environment variable. `HOUSE_RULE_MIN_MINUTES` only changes the minimum for the full-episode categories.
+
 Plugin channels follow the same house rules as everything else: English only, no compilations, and a minimum length (see [Channels](Channels#house-rules)).
 
 ## Sharing a plugin

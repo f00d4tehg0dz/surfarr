@@ -2,6 +2,7 @@
   "name": "80s/90s Commercials",
   "channelNumber": 106,
   "yamlFile": "80s-90s-commercials.yaml",
+  "category": "Commercials",
   "enabled": true,
   "settings": {
     "shuffle": true,
