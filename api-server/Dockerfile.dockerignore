@@ -11,3 +11,4 @@ api-server/nginx.conf
 api-server/backups
 api-server/yaml/episode-titles
 **/*.log
+api-server/test

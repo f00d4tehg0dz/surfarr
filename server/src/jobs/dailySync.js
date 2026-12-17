@@ -23,7 +23,10 @@ const { getDb } = require('../db/lowdb');
 const { STANDALONE_CHANNELS } = require('../channels/channelGrid');
 const { refreshRemoteConfig } = require('../channels/remoteConfig');
 const { reconcileChannels, remotePluginChannels } = require('../channels/reconcile');
-const { loadPlugins } = require('../plugins/pluginLoader');
+const { loadPlugins, parseYamlFile, resolveYamlPath } = require('../plugins/pluginLoader');
+const breaks = require('../streaming/breaks');
+const iptv = require('../iptv/iptvSources');
+const config = require('../config');
 const { resolveRemotePlugins } = require('../channels/remotePlugins');
 
 // id → slug lookup for standalone channels, sourced from the shared registry
@@ -167,6 +170,63 @@ function withPrevious(channel, detail) {
   return [...detail.videos, ...kept];
 }
 
+// --- Commercial breaks from lists (streaming/breaks.js) ---------------------
+
+const breakDeps = {
+  list: (url, showName) =>
+    archive.isArchiveUrl(url) ? archive.listArchive(url, showName, contentFilter) : ytdlp.listPlaylist(url),
+  // The label in a break list ("MTV Ident") describes the list, not each clip
+  filter: (videos, category) => contentFilter.filterVideos(videos, { category }).kept,
+};
+
+/** Refresh the commercials / bumpers a plugin channel's lists point at. */
+async function syncBreakPool(channel) {
+  const sources = channel.pluginConfig?.breakSources;
+  if (!sources) {
+    delete channel.breakPool;
+    return null;
+  }
+  channel.breakPool = await breaks.buildPool(sources, channel.breakPool, breakDeps);
+  console.log(`[Sync] Plugin "${channel.name}": breaks — ${channel.breakPool.commercials.length} commercials, ${channel.breakPool.bumpers.length} bumpers`);
+  return channel.breakPool;
+}
+
+/** COMMERCIALS_YAML / BUMPERS_YAML: breaks for channels with no lists of their own. */
+async function syncGlobalBreakPool(db) {
+  const sources = {
+    commercials: config.commercialsYaml.flatMap((f) => parseYamlFile(resolveYamlPath(f))),
+    bumpers: config.bumpersYaml.flatMap((f) => parseYamlFile(resolveYamlPath(f))),
+  };
+  if (!sources.commercials.length && !sources.bumpers.length) {
+    delete db.data.breakPool;
+    return null;
+  }
+  db.data.breakPool = await breaks.buildPool(sources, db.data.breakPool, breakDeps);
+  console.log(`[Sync] Breaks for all channels: ${db.data.breakPool.commercials.length} commercials, ${db.data.breakPool.bumpers.length} bumpers`);
+  return db.data.breakPool;
+}
+
+/**
+ * Read the IPTV playlists again and bring the lineup in line with them.
+ * Runs every few hours (scheduler.js); a sync does the same as its first step.
+ */
+async function refreshIptv() {
+  const db = getDb();
+  if (syncInProgress) return { skipped: true, reason: 'sync in progress' };
+  if (!iptv.loadSources().length && !Object.keys(db.data.iptv || {}).length) return { skipped: true, reason: 'no IPTV sources' };
+  const report = await iptv.refresh(db);
+  const r = reconcileChannels(
+    db.data.channels,
+    [...loadPlugins(), ...remotePluginChannels(db.data.channels), ...iptv.channelsFromCache(db)],
+    db.data.remoteConfig
+  );
+  db.data.channels = r.channels;
+  await db.write();
+  require('../epg/generator').invalidateCache();
+  if (r.added || r.removed) console.log(`[IPTV] Lineup: +${r.added} / -${r.removed} channels`);
+  return { report, added: r.added, removed: r.removed };
+}
+
 async function runDailySync() {
   if (syncInProgress) {
     return { skipped: true, reason: 'sync already in progress' };
@@ -197,11 +257,20 @@ async function runDailySync() {
       } catch {
         remotePlugins = remotePluginChannels(db.data.channels);
       }
-      const r = reconcileChannels(db.data.channels, [...localPlugins, ...remotePlugins], remoteConfig);
+      // IPTV playlists: read them again (what they held last time is kept if one is down)
+      await iptv.refresh(db);
+      const r = reconcileChannels(db.data.channels, [...localPlugins, ...remotePlugins, ...iptv.channelsFromCache(db)], remoteConfig);
       db.data.channels = r.channels;
       if (r.added || r.removed) console.log(`[Sync] Lineup from ${source}: +${r.added} / -${r.removed} channels`);
     } catch (err) {
       console.warn(`[Sync] Could not refresh channel lineup: ${err.message}`);
+    }
+
+    // Commercials / bumpers for every channel (COMMERCIALS_YAML, BUMPERS_YAML)
+    try {
+      await syncGlobalBreakPool(db);
+    } catch (err) {
+      console.warn(`[Sync] Could not refresh break lists: ${err.message}`);
     }
 
     for (const channel of db.data.channels) {
@@ -241,6 +310,9 @@ async function runDailySync() {
 
       // Plugin channels: try the API(s) first, fall back to yt-dlp
       if (channel.isPlugin) {
+        // Its commercials and bumpers, wherever the programmes come from
+        if (channel.pluginConfig?.breakSources || channel.breakPool) await syncBreakPool(channel);
+
         let fromApi = false;
         try {
           const detail = await fetchFromApis(channel);
@@ -321,6 +393,7 @@ async function syncChannel(channelId) {
   if (!channel) throw new Error(`Channel ${channelId} not found`);
 
   if (channel.isPlugin) {
+    if (channel.pluginConfig?.breakSources || channel.breakPool) await syncBreakPool(channel);
     try {
       const detail = await fetchFromApis(channel);
       if (detail.videos.length > 0) {
@@ -344,4 +417,4 @@ async function syncChannel(channelId) {
   return { source: 'api', count: n };
 }
 
-module.exports = { runDailySync, syncChannel, applyVideos };
+module.exports = { runDailySync, syncChannel, applyVideos, refreshIptv, syncBreakPool, syncGlobalBreakPool };

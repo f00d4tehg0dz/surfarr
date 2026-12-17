@@ -17,6 +17,9 @@ node_modules
 client/dist
 server/public
 
+# Tests run in CI, not in the image
+server/test
+
 # Server local state (persisted via Docker volume)
 server/db
 server/data/commercials/*

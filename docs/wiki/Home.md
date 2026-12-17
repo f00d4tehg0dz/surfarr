@@ -21,7 +21,8 @@
 
 - [Configuration](Configuration): every environment variable
 - [Plugins](Plugins): install channel packs or build your own
-- [Commercials](Commercials): add your own ad breaks between episodes
+- [Commercials](Commercials): commercial breaks and bumpers between episodes, from playlists or your own clips
+- [IPTV](IPTV): add channels from an M3U playlist, with failover and their own guide
 - [Watch Online](Watch-Online): the surfarr.tv watch page and chat
 - [API Endpoints](API-Endpoints): URLs for players, scripts and debugging
 - [Troubleshooting](Troubleshooting)

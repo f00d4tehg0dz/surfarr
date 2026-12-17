@@ -13,6 +13,8 @@ const virtualClock = require('../channels/virtualClock');
 const config = require('../config');
 const { logoUrl } = require('../hdhr/channelLogo');
 const { isArchiveId, archiveThumbUrl } = require('../content/mediaSource');
+const { isAirable } = require('../channels/airable');
+const iptv = require('../iptv/iptvSources');
 
 // Cache generated XML for 1 hour to avoid regenerating on every request
 let cachedXml = null;
@@ -96,9 +98,7 @@ function generateXMLTV(channels, startTime, hoursAhead) {
   hoursAhead = hoursAhead || 24;
 
   const endTime = startTime + hoursAhead * 3600 * 1000;
-  const enabledChannels = channels.filter((ch) =>
-    ch.enabled && (ch.isLive ? !!ch.liveVideoId : ch.cachedVideos && ch.cachedVideos.length > 0)
-  );
+  const enabledChannels = channels.filter(isAirable);
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<!DOCTYPE tv SYSTEM "xmltv.dtd">\n';
@@ -110,7 +110,7 @@ function generateXMLTV(channels, startTime, hoursAhead) {
     xml += `  <channel id="ch${ch.channelNumber}">\n`;
     xml += `    <display-name>${escapeXml(ch.name)}</display-name>\n`;
     xml += `    <display-name>${ch.channelNumber}</display-name>\n`;
-    xml += iconXml(logoUrl(baseUrl, ch));
+    xml += iconXml(ch.logoUrl || logoUrl(baseUrl, ch));
     xml += `  </channel>\n`;
   }
   xml += '\n';
@@ -119,6 +119,21 @@ function generateXMLTV(channels, startTime, hoursAhead) {
   for (const ch of enabledChannels) {
     // Live channels: no clock — one "LIVE" block per hour so guides that
     // require programme data still render something sensible.
+    // IPTV channel with an imported guide: use the real programmes
+    if (ch.isIptv) {
+      const programmes = iptv.programmesFor(ch, startTime, endTime);
+      if (programmes.length) {
+        for (const p of programmes) {
+          xml += `  <programme start="${formatXMLTVDate(p.start)}" stop="${formatXMLTVDate(p.stop)}" channel="ch${ch.channelNumber}">\n`;
+          xml += `    <title lang="en">${escapeXml(p.title)}</title>\n`;
+          if (p.desc) xml += `    <desc lang="en">${escapeXml(p.desc)}</desc>\n`;
+          xml += iconXml(p.icon);
+          xml += `  </programme>\n`;
+        }
+        continue;
+      }
+    }
+
     if (ch.isLive) {
       const HOUR = 3600 * 1000;
       const liveTitle = (ch.cachedVideos[0] && ch.cachedVideos[0].title) || ch.name;
@@ -128,7 +143,7 @@ function generateXMLTV(channels, startTime, hoursAhead) {
         xml += `    <title lang="en">${escapeXml(ch.name)}</title>\n`;
         xml += `    <desc lang="en">${escapeXml(`LIVE — ${liveTitle}`)}</desc>\n`;
         xml += `    <category lang="en">Live</category>\n`;
-        xml += iconXml(thumbFor({ id: ch.liveVideoId, thumbnailUrl: ch.thumbnailUrl }));
+        xml += iconXml(ch.isIptv ? '' : thumbFor({ id: ch.liveVideoId, thumbnailUrl: ch.thumbnailUrl }));
         xml += `  </programme>\n`;
         cursor += HOUR;
       }

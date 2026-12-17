@@ -8,11 +8,12 @@ export default function ChannelCard({ channel, nowPlaying }) {
   const openPlayer = usePlayerStore((s) => s.open);
   const isLive = !!channel.isLive;
   const isOffline = isLive && channel.liveOnline === false;
-  const hasVideos = isLive ? !!channel.liveVideoId && !isOffline : channel.cachedVideos?.length > 0;
+  const isIptv = !!channel.isIptv;
+  const hasVideos = isLive ? (isIptv || !!channel.liveVideoId) && !isOffline : channel.cachedVideos?.length > 0;
   const canPlay = channel.enabled && hasVideos;
   const videoId = nowPlaying?.videoId || (isLive ? channel.liveVideoId : null);
-  const img = thumb(videoId) || channel.thumbnailUrl || null;
-  const subtitle = isLive ? 'Live 24/7' : channel.isStandalone || channel.isPlugin ? `${channel.decade || ''} ${channel.category || ''}`.trim() : channel.decade;
+  const img = (isIptv ? channel.logoUrl : thumb(videoId)) || channel.thumbnailUrl || null;
+  const subtitle = isIptv ? `IPTV · ${channel.category || 'Live'}` : isLive ? 'Live 24/7' : channel.isStandalone || channel.isPlugin ? `${channel.decade || ''} ${channel.category || ''}`.trim() : channel.decade;
   const name = isLive || channel.isPlugin || channel.isStandalone ? channel.name : `${channel.decade} ${channel.category}`;
   const remaining = nowPlaying?.duration ? nowPlaying.duration - nowPlaying.seekSeconds : 0;
 

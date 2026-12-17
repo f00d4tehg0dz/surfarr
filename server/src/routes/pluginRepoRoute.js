@@ -17,6 +17,7 @@ const { getDb } = require('../db/lowdb');
 const { loadPlugins, PLUGINS_DIR } = require('../plugins/pluginLoader');
 const { reconcileChannels, remotePluginChannels } = require('../channels/reconcile');
 const config = require('../config');
+const iptv = require('../iptv/iptvSources');
 
 const REPO_DIR = config.pluginRepoDir;
 
@@ -210,7 +211,7 @@ router.post('/install', pluginWriteLimiter, async (req, res) => {
 
     // Reconcile: reload plugins and merge into DB
     const db = getDb();
-    db.data.channels = reconcileChannels(db.data.channels, [...loadPlugins(), ...remotePluginChannels(db.data.channels)], db.data.remoteConfig).channels;
+    db.data.channels = reconcileChannels(db.data.channels, [...loadPlugins(), ...remotePluginChannels(db.data.channels), ...iptv.channelsFromCache(db)], db.data.remoteConfig).channels;
     await db.write();
 
     // Sync videos for the newly installed plugin in the background
@@ -282,7 +283,7 @@ router.post('/uninstall', pluginWriteLimiter, async (req, res) => {
 
     // Reconcile DB — the removed plugin's channel is dropped
     const db = getDb();
-    db.data.channels = reconcileChannels(db.data.channels, [...loadPlugins(), ...remotePluginChannels(db.data.channels)], db.data.remoteConfig).channels;
+    db.data.channels = reconcileChannels(db.data.channels, [...loadPlugins(), ...remotePluginChannels(db.data.channels), ...iptv.channelsFromCache(db)], db.data.remoteConfig).channels;
     await db.write();
 
     const pluginName = pluginMeta?.name || pluginId;

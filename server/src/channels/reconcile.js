@@ -131,6 +131,11 @@ function reconcileChannels(existingChannels, pluginChannels, remoteConfig) {
       merged.isStandalone = true;
     }
     if (expected.isPlugin) {
+      // Break lists were just added to an installed plugin: switch its breaks
+      // on, once. From then on the dashboard switch decides.
+      if (expected.pluginConfig?.breaksEnabled && !existing.pluginConfig?.breaksEnabled) {
+        merged.settings.includeCommercials = true;
+      }
       merged.isPlugin = true;
       merged.pluginConfig = expected.pluginConfig;
     }
@@ -140,6 +145,12 @@ function reconcileChannels(existingChannels, pluginChannels, remoteConfig) {
         isLive: true,
         liveSlug: expected.liveSlug,
         liveVideoId: expected.liveVideoId,
+        // IPTV channels (iptv/iptvSources.js)
+        isIptv: expected.isIptv || undefined,
+        iptvSource: expected.iptvSource,
+        tvgId: expected.tvgId,
+        streamUrls: expected.streamUrls,
+        logoUrl: expected.logoUrl,
         liveUrl: expected.liveUrl,
         liveYoutubeChannel: expected.liveYoutubeChannel,
         liveOnline: expected.liveOnline,

@@ -81,6 +81,21 @@ The first five are the short-video categories: nothing is cut for being short. T
 
 Plugin channels follow the same house rules as everything else: English only, no compilations, and a minimum length (see [Channels](Channels#house-rules)).
 
+### Commercial breaks and bumpers
+
+A plugin can bring its own commercials and channel idents. Name the lists in the config file and they play between episodes:
+
+```json
+"commercials": ["commercials.yaml"],
+"bumpers": ["my-channel-ident.yaml"]
+```
+
+The lists use the same `Year - Name - URL` format as the playlist file. See [Commercials](Commercials).
+
+### IPTV playlists
+
+A `.json` file in the plugins folder with an `"iptv"` key is an IPTV source: every channel in that M3U playlist joins the lineup. See [IPTV](IPTV).
+
 ## Sharing a plugin
 
 To get your channel into the community store, open a pull request that adds three things to [`plugin-repo/`](https://github.com/f00d4tehg0dz/surfarr/tree/main/plugin-repo):

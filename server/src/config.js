@@ -229,6 +229,14 @@ const config = {
     : path.join(__dirname, '../data/commercials'),
   cacheRefreshHours: envInt('CACHE_REFRESH_HOURS', 24),
 
+  // Commercial breaks from playlists (see streaming/breaks.js)
+  commercialBreakSeconds: envInt('COMMERCIAL_BREAK_SECONDS', 150),
+  commercialsYaml: String(process.env.COMMERCIALS_YAML || '').split(',').map((s) => s.trim()).filter(Boolean),
+  bumpersYaml: String(process.env.BUMPERS_YAML || '').split(',').map((s) => s.trim()).filter(Boolean),
+
+  // IPTV playlists are read again this often, on top of every sync
+  iptvRefreshHours: envInt('IPTV_REFRESH_HOURS', 6),
+
   platform: process.platform,
   parseApiUrls,
   invalidApiUrls,

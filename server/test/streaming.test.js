@@ -1,0 +1,286 @@
+'use strict';
+
+// Streaming: the order a scheduled channel plays things in (breaks), and the
+// IPTV relay with real FFmpeg against a local HTTP server (skipped when
+// FFmpeg is not installed).
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { EventEmitter } = require('events');
+const { PassThrough } = require('stream');
+const { spawnSync } = require('child_process');
+const express = require('express');
+const { stubDb, tmpDir, serve, quiet, video } = require('./helpers');
+
+process.env.PLUGINS_DIR = tmpDir();
+process.env.COMMERCIALS_DIR = tmpDir();
+
+const EPOCH = Date.UTC(2024, 0, 1);
+const db = stubDb({ startEpoch: EPOCH, channels: [] });
+
+const config = require('../src/config');
+const ffmpeg = require('../src/streaming/ffmpeg');
+const ytdlp = require('../src/streaming/ytdlp');
+const streamManager = require('../src/streaming/streamManager');
+
+const hasFfmpeg = spawnSync(config.ffmpegPath, ['-version']).status === 0;
+const needsFfmpeg = { skip: hasFfmpeg ? false : 'ffmpeg is not installed' };
+
+// --- breaks ------------------------------------------------------------------
+
+function fakeResponse() {
+  const res = new EventEmitter();
+  res.headers = {};
+  res.setHeader = (k, v) => (res.headers[k] = v);
+  res.flushHeaders = () => {};
+  res.status = (code) => ((res.statusCode = code), res);
+  res.json = (body) => ((res.body = body), res.emit('close'), res);
+  res.end = () => res.emit('close');
+  res.write = () => true;
+  return res;
+}
+
+// Play a channel with yt-dlp and FFmpeg replaced: returns the ids in the
+// order they were sent to FFmpeg.
+async function playOrder(channel, { stopAfter, resolve }) {
+  const saved = { resolve: ytdlp.resolveYouTubeUrl, create: ffmpeg.createStream };
+  const played = [];
+  const res = fakeResponse();
+  ytdlp.resolveYouTubeUrl = async (id) => (resolve ? resolve(id) : { id });
+  ffmpeg.createStream = (resolved, seek, out) => {
+    played.push(resolved.id);
+    if (played.length >= stopAfter) setImmediate(() => out.emit('close'));
+    else setImmediate(() => out.emit('videoEnd', 0, { bytes: 5e6, elapsedMs: 60000, stderrTail: '' }));
+    return { kill() {} };
+  };
+  db.data.channels = [channel];
+  const q = quiet();
+  try {
+    const closed = new Promise((r) => res.once('close', r));
+    await streamManager.startChannelStream(channel.id, res);
+    await closed;
+  } finally {
+    q.restore();
+    ytdlp.resolveYouTubeUrl = saved.resolve;
+    ffmpeg.createStream = saved.create;
+  }
+  return { played, res, log: q.lines };
+}
+
+const shows = () => Array.from({ length: 6 }, (_, i) => video(`show${i}`, 1200));
+const kind = (id) => (id.startsWith('show') ? 'show' : id.startsWith('bump') ? 'bumper' : 'ad');
+// Tuning in lands mid-programme (no break first) except on the exact second
+// one starts, so compare from the first programme on.
+const fromFirstShow = (ids) => ids.slice(ids.findIndex((id) => kind(id) === 'show')).map(kind);
+
+test('issue #13: bumper, commercials, bumper between programmes', async () => {
+  const channel = {
+    id: 'ch-plugin-mtv', isPlugin: true, enabled: true, settings: { includeCommercials: true },
+    pluginConfig: { breaksEnabled: true },
+    cachedVideos: shows(),
+    breakPool: {
+      commercials: Array.from({ length: 12 }, (_, i) => ({ id: `ad${i}`, duration: 30 })),
+      bumpers: [{ id: 'bump0', duration: 10 }, { id: 'bump1', duration: 10 }],
+    },
+  };
+  const { played } = await playOrder(channel, { stopAfter: 22 });
+  const kinds = fromFirstShow(played);
+  // Split what followed into the runs between programmes
+  const breaks = kinds.slice(1).join(' ').split('show').map((s) => s.trim()).filter(Boolean);
+  assert.ok(breaks.length >= 2);
+  for (const b of breaks.slice(0, -1)) {
+    assert.match(b, /^bumper( ad){5} bumper$/, `a break is bumper, five 30 second ads (150 s), bumper — got "${b}"`);
+  }
+  assert.equal(kinds.filter((k) => k === 'show').length >= 3, true);
+});
+
+test('commercials switched off: programmes back to back, even with lists', async () => {
+  const channel = {
+    id: 'ch-plain', enabled: true, settings: { includeCommercials: false }, pluginConfig: { breaksEnabled: true }, cachedVideos: shows(),
+    breakPool: { commercials: [{ id: 'ad0', duration: 30 }], bumpers: [{ id: 'bump0', duration: 10 }] },
+  };
+  const { played } = await playOrder(channel, { stopAfter: 6 });
+  assert.ok(played.every((id) => kind(id) === 'show'));
+});
+
+test('lists for every channel (COMMERCIALS_YAML) apply when commercials are switched on', async () => {
+  db.data.breakPool = { commercials: [{ id: 'adg', duration: 200 }], bumpers: [] };
+  try {
+    const on = await playOrder({ id: 'ch-on', enabled: true, settings: { includeCommercials: true }, cachedVideos: shows() }, { stopAfter: 6 });
+    assert.deepEqual(fromFirstShow(on.played).slice(0, 5), ['show', 'ad', 'show', 'ad', 'show']);
+    const off = await playOrder({ id: 'ch-off2', enabled: true, settings: { includeCommercials: false }, cachedVideos: shows() }, { stopAfter: 4 });
+    assert.ok(off.played.every((id) => kind(id) === 'show'));
+  } finally {
+    delete db.data.breakPool;
+  }
+});
+
+test('a break clip that is gone is skipped, marked dead and the show goes on', async () => {
+  const pool = { commercials: [{ id: 'adgone', duration: 200 }], bumpers: [{ id: 'bump0', duration: 10 }] };
+  const channel = { id: 'ch-gone', enabled: true, settings: { includeCommercials: true }, cachedVideos: shows(), breakPool: pool };
+  const { played } = await playOrder(channel, {
+    stopAfter: 7,
+    resolve: (id) => {
+      if (id === 'adgone') throw Object.assign(new Error('Video unavailable'), { permanent: true });
+      return { id };
+    },
+  });
+  assert.ok(!played.includes('adgone'));
+  assert.equal(pool.commercials[0].isDead, true);
+  assert.ok(played.filter((id) => kind(id) === 'show').length >= 3, 'programmes kept playing');
+  assert.equal(channel.cachedVideos.some((v) => v.isDead), false, 'no programme was blamed for it');
+});
+
+// --- IPTV relay ---------------------------------------------------------------
+
+let media;
+let origin;
+const hits = [];
+
+test.before(async () => {
+  if (!hasFfmpeg) return;
+  media = tmpDir();
+  const gen = spawnSync(
+    config.ffmpegPath,
+    ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440',
+      '-t', '4', '-c:v', 'mpeg2video', '-g', '25', '-c:a', 'mp2', '-f', 'hls', '-hls_time', '1', '-hls_list_size', '0',
+      '-hls_segment_filename', path.join(media, 'seg%d.ts'), path.join(media, 'live.m3u8')],
+    { encoding: 'utf8' }
+  );
+  assert.equal(gen.status, 0, gen.stderr);
+  fs.writeFileSync(path.join(media, 'whole.ts'), Buffer.concat(fs.readdirSync(media).filter((f) => /^seg\d+\.ts$/.test(f)).sort().map((f) => fs.readFileSync(path.join(media, f)))));
+  origin = await serve((req, res) => {
+    hits.push({ url: req.url, ua: req.headers['user-agent'], referer: req.headers.referer });
+    const file = path.join(media, path.basename(req.url.split('?')[0]));
+    if (req.url.startsWith('/dead') || !fs.existsSync(file)) {
+      res.writeHead(404);
+      return res.end('gone');
+    }
+    res.writeHead(200, { 'Content-Type': file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t' });
+    fs.createReadStream(file).pipe(res);
+  });
+});
+test.after(async () => {
+  if (origin) await origin.close();
+});
+
+function relay(input, mode) {
+  return new Promise((resolve) => {
+    const out = new PassThrough();
+    const chunks = [];
+    out.on('data', (c) => chunks.push(c));
+    const q = quiet();
+    out.once('videoEnd', (code, info) => {
+      q.restore();
+      resolve({ code, info, data: Buffer.concat(chunks) });
+    });
+    ffmpeg.createIptvStream(input, out, mode);
+  });
+}
+
+const isMpegTs = (buf) => buf.length > 188 * 3 && buf[0] === 0x47 && buf[188] === 0x47 && buf[376] === 0x47;
+
+test('IPTV: an MPEG-TS stream is relayed as it is', needsFfmpeg, async () => {
+  const { code, data } = await relay({ url: `${origin.url}/whole.ts` }, 'copy');
+  assert.equal(code, 0);
+  assert.ok(isMpegTs(data), 'MPEG-TS out');
+});
+
+test('IPTV: an HLS playlist is relayed, with the playlist\'s headers', needsFfmpeg, async () => {
+  hits.length = 0;
+  const { code, data } = await relay({ url: `${origin.url}/live.m3u8`, headers: { 'User-Agent': 'TestTV/1.0', Referer: 'https://tv.example/' } }, 'copy');
+  assert.equal(code, 0);
+  assert.ok(isMpegTs(data));
+  assert.ok(hits.some((h) => h.url.startsWith('/seg')), 'the segments were fetched');
+  const first = hits.find((h) => h.url.startsWith('/live.m3u8'));
+  assert.equal(first.ua, 'TestTV/1.0');
+  assert.equal(first.referer, 'https://tv.example/');
+});
+
+test('IPTV: FFmpeg will not open a local file, whatever the playlist says', needsFfmpeg, async () => {
+  for (const url of [path.join(media, 'whole.ts'), `file://${path.join(media, 'whole.ts')}`]) {
+    const { code, data, info } = await relay({ url }, 'copy');
+    assert.notEqual(code, 0, url);
+    assert.equal(data.length, 0, url);
+    assert.match(info.stderrTail, /not on whitelist|Protocol/i, 'refused by the protocol whitelist');
+  }
+});
+
+test('IPTV: a dead address fails instead of hanging', needsFfmpeg, async () => {
+  const { code, data } = await relay({ url: `${origin.url}/dead.ts` }, 'copy');
+  assert.notEqual(code, 0);
+  assert.equal(data.length, 0);
+});
+
+// Tune a channel through a real HTTP response and read the first bytes
+async function tune(channel) {
+  db.data.channels = [channel];
+  const app = express();
+  app.get('/stream/:id', (req, res) => streamManager.startChannelStream(req.params.id, res));
+  const server = await new Promise((r) => {
+    const s = app.listen(0, '127.0.0.1', () => r(s));
+  });
+  const q = quiet();
+  try {
+    return await new Promise((resolve, reject) => {
+      const req = http.get(`http://127.0.0.1:${server.address().port}/stream/${channel.id}`, (res) => {
+        const chunks = [];
+        let size = 0;
+        const done = () => {
+          req.destroy();
+          resolve({ status: res.statusCode, type: res.headers['content-type'], data: Buffer.concat(chunks), log: q.lines });
+        };
+        if (res.statusCode !== 200) {
+          res.on('data', (c) => chunks.push(c));
+          return res.on('end', done);
+        }
+        res.on('data', (c) => {
+          chunks.push(c);
+          size += c.length;
+          if (size > 188 * 20) done();
+        });
+        res.on('end', done);
+      });
+      req.on('error', reject);
+    });
+  } finally {
+    q.restore();
+    server.closeAllConnections?.();
+    await new Promise((r) => server.close(r));
+  }
+}
+
+test('issue #14: when the first stream URL is dead the next one plays', needsFfmpeg, async () => {
+  hits.length = 0;
+  const channel = {
+    id: 'ch-iptv-tv-failover', isLive: true, isIptv: true, enabled: true, name: 'Failover', channelNumber: 1000, settings: {},
+    streamUrls: [{ url: `${origin.url}/dead.ts` }, { url: `${origin.url}/whole.ts` }],
+    cachedVideos: [{ id: 'iptv:ch-iptv-tv-failover', duration: 0 }],
+  };
+  const { status, type, data, log } = await tune(channel);
+  assert.equal(status, 200);
+  assert.equal(type, 'video/MP2T');
+  assert.ok(isMpegTs(data), 'the viewer got video');
+  const order = hits.map((h) => h.url);
+  assert.equal(order[0], '/dead.ts', 'the first URL was tried first');
+  assert.ok(order.includes('/whole.ts'));
+  assert.ok(log.some((l) => l.includes('switching to 2/2')), 'and the switch is in the log');
+});
+
+test('issue #14: an IPTV channel with no usable URL is a clean 503', async () => {
+  const channel = { id: 'ch-iptv-tv-bad', isLive: true, isIptv: true, enabled: true, settings: {}, streamUrls: [{ url: 'file:///etc/passwd' }], cachedVideos: [] };
+  const { status, data } = await tune(channel);
+  assert.equal(status, 503);
+  assert.match(data.toString(), /no stream URL/);
+});
+
+test('a disabled or unknown channel does not stream', async () => {
+  assert.equal((await tune({ id: 'ch-x', enabled: false, cachedVideos: [] })).status, 403);
+  db.data.channels = [];
+  const res = fakeResponse();
+  await streamManager.startChannelStream('ch-missing', res);
+  assert.equal(res.statusCode, 404);
+});

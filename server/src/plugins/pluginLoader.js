@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const appConfig = require('../config');
 const contentFilter = require('../content/contentFilter');
+const { breakFilesFromConfig } = require('../streaming/breaks');
 
 // Installed plugin configs (PLUGINS_DIR env, default <repo>/plugins).
 const PLUGINS_DIR = appConfig.pluginsDir;
@@ -109,7 +110,8 @@ function slugify(str) {
 function loadPlugins() {
   if (!fs.existsSync(PLUGINS_DIR)) return [];
 
-  const files = fs.readdirSync(PLUGINS_DIR).filter((f) => f.endsWith('.json'));
+  // Sorted: which of two plugins on the same number wins must not depend on the disk
+  const files = fs.readdirSync(PLUGINS_DIR).filter((f) => f.endsWith('.json')).sort();
   const channels = [];
   const usedNumbers = new Set();
 
@@ -123,6 +125,10 @@ function loadPlugins() {
       console.warn(`[Plugin] Skipping ${file}: invalid JSON — ${err.message}`);
       continue;
     }
+
+    // An IPTV source ("iptv": "<m3u>") is many channels, not one: it is
+    // read by iptv/iptvSources.js.
+    if (config && typeof (config.iptv || config.m3u) === 'string') continue;
 
     // Validate required fields
     if (!config.name || typeof config.name !== 'string') {
@@ -190,6 +196,17 @@ function loadPlugins() {
       console.warn(`[Plugin] "${config.name}": YAML file ${config.yamlFile} not found (looked in ${PLUGINS_DIR} and ${REPO_ROOT})`);
     }
 
+    // Commercials / bumpers from lists (streaming/breaks.js)
+    const breakFiles = breakFilesFromConfig(config);
+    const breakSources = {
+      commercials: breakFiles.commercials.flatMap((f) => parseYamlFile(resolveYamlPath(f))),
+      bumpers: breakFiles.bumpers.flatMap((f) => parseYamlFile(resolveYamlPath(f))),
+    };
+    for (const f of [...breakFiles.commercials, ...breakFiles.bumpers]) {
+      if (!fs.existsSync(resolveYamlPath(f))) console.warn(`[Plugin] "${config.name}": break list ${f} not found in ${PLUGINS_DIR}`);
+    }
+    const hasBreakLists = breakSources.commercials.length + breakSources.bumpers.length > 0;
+
     const id = `ch-plugin-${slugify(config.name)}`;
 
     channels.push({
@@ -202,7 +219,8 @@ function loadPlugins() {
       isPlugin: true,
       settings: {
         shuffle: config.settings?.shuffle !== false,
-        includeCommercials: config.settings?.includeCommercials || false,
+        // Naming break lists switches breaks on, unless the file says otherwise
+        includeCommercials: hasBreakLists ? config.settings?.includeCommercials !== false : config.settings?.includeCommercials || false,
       },
       pluginConfig: {
         yamlFile: config.yamlFile,
@@ -210,6 +228,7 @@ function loadPlugins() {
         videoSources,
         // Optional: content-filter profile ("Cartoons", "Commercials"…)
         category: resolveCategory(config, file),
+        ...(hasBreakLists ? { breakSources, breaksEnabled: config.settings?.includeCommercials !== false } : {}),
       },
       cachedVideos: [],
       lastVideoSync: null,

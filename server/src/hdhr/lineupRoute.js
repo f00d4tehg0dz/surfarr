@@ -10,6 +10,7 @@ const express = require('express');
 const router = express.Router();
 const config = require('../config');
 const { getDb } = require('../db/lowdb');
+const { isAirable } = require('../channels/airable');
 
 router.get('/lineup.json', (req, res) => {
   const db = getDb();
@@ -19,9 +20,7 @@ router.get('/lineup.json', (req, res) => {
   // Plex/Jellyfin auto-scan the lineup and tune each channel — advertising a
   // channel with no videos returns 503 from streamManager and shows up as a
   // failed tuner in the UI.
-  const enabledChannels = db.data.channels.filter((ch) =>
-    ch.enabled && (ch.isLive ? !!ch.liveVideoId : ch.cachedVideos && ch.cachedVideos.length > 0)
-  );
+  const enabledChannels = db.data.channels.filter(isAirable);
   const baseUrl = config.getAdvertiseUrl(config.port);
   const lineup = enabledChannels.map((ch) => ({
     GuideNumber: String(ch.channelNumber),

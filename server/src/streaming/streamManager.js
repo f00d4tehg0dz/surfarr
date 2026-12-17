@@ -21,6 +21,8 @@
 const ytdlp = require('./ytdlp');
 const ffmpeg = require('./ffmpeg');
 const commercials = require('./commercials');
+const breaks = require('./breaks');
+const { isAllowedStreamUrl } = require('../iptv/m3u');
 const virtualClock = require('../channels/virtualClock');
 const { getDb } = require('../db/lowdb');
 
@@ -104,6 +106,10 @@ async function startChannelStream(channelId, res) {
 
   if (!channel.enabled) {
     return res.status(403).json({ error: 'Channel is disabled' });
+  }
+
+  if (channel.isIptv) {
+    return startIptvChannelStream(channel, res);
   }
 
   if (channel.isLive) {
@@ -197,16 +203,20 @@ async function startChannelStream(channelId, res) {
       return;
     }
 
-    // Play commercial break before the video (except when joining mid-video)
-    if (channel.settings?.includeCommercials && item.seekSeconds === 0) {
+    // Commercial break before the video (except when joining mid-video):
+    // bumper → commercials → bumper from the channel's lists (breaks.js),
+    // with the files in the commercials folder standing in when no list has
+    // commercials.
+    if (item.seekSeconds === 0 && breaks.wantsBreaks(channel)) {
       try {
-        const breaks = await commercials.getCommercialBreak(channelId, Date.now());
-        for (const clip of breaks) {
+        const localFiles = await commercials.getCommercialBreak(channelId, Date.now());
+        for (const part of breaks.planBreak(breaks.poolFor(channel, db), { localFiles })) {
           if (isClosed) return;
-          await playLocalFile(clip.path);
+          if (part.kind === 'local') await playLocalFile(part.path);
+          else await playClip(part.video);
         }
       } catch {
-        // Commercial errors are non-fatal — continue to next video
+        // A break that fails is skipped — on with the show
       }
     }
 
@@ -246,6 +256,37 @@ async function startChannelStream(channelId, res) {
       }
       const reason = `ffmpeg exited ${code} after ${info.elapsedMs}ms / ${info.bytes}B ${info.stderrTail ? '— ' + info.stderrTail.trim().split('\n').pop() : ''}`;
       if (noteFailure(item.video.id, reason, false)) setImmediate(playNext);
+    });
+  }
+
+  // One clip of a break (YouTube / archive.org). Never fatal: a clip that
+  // won't play is skipped, and one that is gone for good is not picked again.
+  function playClip(video) {
+    return new Promise((resolve) => {
+      if (isClosed || !video || !video.id || isRecentlyFailed(video.id)) return resolve();
+      ytdlp
+        .resolveYouTubeUrl(video.id, db.data.settings.streamQuality)
+        .then((resolved) => {
+          if (isClosed) return resolve();
+          const proc = ffmpeg.createStream(resolved, 0, res);
+          currentProc = proc;
+          activeProcs.get(channelId).add(proc);
+          res.once('videoEnd', () => {
+            activeProcs.get(channelId)?.delete(proc);
+            if (currentProc === proc) currentProc = null;
+            resolve();
+          });
+        })
+        .catch((err) => {
+          if (err.permanent) {
+            video.isDead = true;
+            scheduleDbWrite();
+          } else {
+            rememberFailure(video.id);
+          }
+          console.warn(`[Stream] ${channelId}: break clip ${video.id} skipped — ${err.message}`);
+          resolve();
+        });
     });
   }
 
@@ -395,6 +436,93 @@ async function startLiveChannelStream(channel, res) {
   }
 
   relay(resolved);
+}
+
+// ---------------------------------------------------------------------------
+// IPTV channels (direct HLS / MPEG-TS streams from an M3U playlist)
+//
+// Nothing to resolve and no clock: relay the URL. When it stops working move
+// to the channel's next URL (failover) and come back round to the first. A
+// URL that dies in copy mode gets one more go as a transcode.
+// ---------------------------------------------------------------------------
+const iptvNeedsTranscode = new Set(); // `${channelId}|${url}`
+const IPTV_RETRY_DELAY_MS = 1500;
+
+function startIptvChannelStream(channel, res) {
+  const channelId = channel.id;
+  const streams = (channel.streamUrls || []).filter((s) => s && s.url && isAllowedStreamUrl(s.url));
+  if (!streams.length) {
+    return res.status(503).json({ error: 'This IPTV channel has no stream URL. Check its playlist.' });
+  }
+  const maxFails = Math.max(6, streams.length * 2);
+
+  res.setHeader('Content-Type', 'video/MP2T');
+  res.setHeader('Cache-Control', 'no-cache, no-store');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.flushHeaders();
+
+  if (!activeProcs.has(channelId)) activeProcs.set(channelId, new Set());
+
+  let currentProc = null;
+  let isClosed = false;
+  let index = 0;
+  let fails = 0;
+
+  function cleanup() {
+    if (isClosed) return;
+    isClosed = true;
+    if (currentProc) {
+      try { currentProc.kill('SIGTERM'); } catch {}
+      activeProcs.get(channelId)?.delete(currentProc);
+      currentProc = null;
+    }
+  }
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+
+  function relay() {
+    if (isClosed) return;
+    const input = streams[index % streams.length];
+    const key = `${channelId}|${input.url}`;
+    const mode = iptvNeedsTranscode.has(key) ? 'transcode' : 'copy';
+    const proc = ffmpeg.createIptvStream(input, res, mode);
+    currentProc = proc;
+    activeProcs.get(channelId).add(proc);
+
+    res.once('videoEnd', (code, info = {}) => {
+      activeProcs.get(channelId)?.delete(proc);
+      if (currentProc === proc) currentProc = null;
+      if (isClosed) return;
+
+      const ranOk = info.elapsedMs >= 20000 || info.bytes >= 2 * 1024 * 1024;
+      if (ranOk) {
+        // It was playing and dropped: reconnect to the same URL first
+        fails = 0;
+      } else {
+        fails++;
+        const why = (info.stderrTail || '').trim().split('\n').pop() || `exit ${code}`;
+        // Died at once in copy mode: next time round, try this URL as a transcode
+        if (mode === 'copy' && (code !== 0 || info.bytes < 64 * 1024)) iptvNeedsTranscode.add(key);
+        if (fails >= maxFails) {
+          console.error(`[IPTV] ${channelId}: no stream URL is working (${why}) — ending stream`);
+          cleanup();
+          try { res.end(); } catch {}
+          return;
+        }
+        if (streams.length > 1) {
+          const from = (index % streams.length) + 1;
+          index++;
+          console.warn(`[IPTV] ${channelId}: stream ${from}/${streams.length} failed (${why}) — switching to ${(index % streams.length) + 1}/${streams.length}`);
+        } else {
+          console.warn(`[IPTV] ${channelId}: stream failed (${why}) — retrying${mode === 'copy' ? ' with a transcode' : ''}`);
+        }
+      }
+      setTimeout(relay, ranOk ? 500 : IPTV_RETRY_DELAY_MS);
+    });
+  }
+
+  relay();
 }
 
 function getActiveStreamCount() {

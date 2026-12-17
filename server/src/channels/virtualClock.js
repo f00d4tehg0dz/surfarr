@@ -25,8 +25,12 @@ function playableVideos(videos) {
 }
 
 // Get the start epoch from LowDB (avoids circular dependency at require time)
+// Looked up once: a require() here runs on every playhead request (each
+// dashboard poll asks for every channel), and module resolution is far more
+// work than the shuffle below.
+let getDb = null;
 function getStartEpoch() {
-  const { getDb } = require('../db/lowdb');
+  if (!getDb) getDb = require('../db/lowdb').getDb;
   return getDb().data.startEpoch || 0;
 }
 

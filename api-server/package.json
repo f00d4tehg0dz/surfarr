@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "test": "node --test",
     "import": "node scripts/import-yaml.js",
     "import:dry": "node scripts/import-yaml.js --dry-run",
     "import:plugins": "node scripts/import-plugins.js",

@@ -58,6 +58,12 @@ services:
       # Content rules: no "compilation" videos, nothing under 15 min, except
       # these categories' own minimums (commercials/bumpers/themes/trailers exempt)
       - "HOUSE_RULE_MIN_MINUTES=Cartoons=6,Kids=6,Talk TV=5"
+      # Commercials and bumpers from playlists (lists go in the plugins folder,
+      # see the Commercials wiki page)
+      # - COMMERCIALS_YAML=commercials.yaml
+      # - BUMPERS_YAML=idents.yaml
+      # IPTV playlists are picked up from the plugins folder (IPTV wiki page)
+      # - IPTV_REFRESH_HOURS=6
       # yt-dlp tuning
       - YTDLP_AUTO_UPDATE=true            # refresh yt-dlp on every start
       # - YTDLP_COOKIES=/app/server/db/cookies.txt
