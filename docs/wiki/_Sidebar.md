@@ -9,6 +9,7 @@
 - [Dashboard](Dashboard)
 - [Plugins](Plugins)
 - [Commercials](Commercials)
+- [IPTV](IPTV)
 - [Watch Online](Watch-Online)
 - [Self-Hosting the API](Self-Hosting-the-API)
 

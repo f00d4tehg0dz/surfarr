@@ -13,6 +13,7 @@ const { reconcileChannels } = require('../channels/reconcile');
 const { refreshRemoteConfig } = require('../channels/remoteConfig');
 const { loadPlugins } = require('../plugins/pluginLoader');
 const { resolveRemotePlugins } = require('../channels/remotePlugins');
+const iptv = require('../iptv/iptvSources');
 
 let db = null;
 
@@ -116,9 +117,19 @@ async function initDb() {
     console.warn(`[DB] Could not fetch remote plugin channels (${err.message}) — continuing with local plugins only`);
   }
 
-  const result = reconcileChannels(db.data.channels, [...localPlugins, ...remotePlugins], remoteConfig);
+  // IPTV sources (a plugins/*.json with "iptv"): read the playlists; when
+  // one can't be reached its channels from last time stay.
+  const hadIptv = JSON.stringify(db.data.iptv || {});
+  try {
+    await iptv.refresh(db);
+  } catch (err) {
+    console.warn(`[DB] Could not read IPTV playlists (${err.message})`);
+  }
+  const iptvChanged = JSON.stringify(db.data.iptv || {}) !== hadIptv;
+
+  const result = reconcileChannels(db.data.channels, [...localPlugins, ...remotePlugins, ...iptv.channelsFromCache(db)], remoteConfig);
   const liveCount = result.channels.filter((c) => c.isLive).length;
-  if (result.added > 0 || result.removed > 0 || isFirstBoot) {
+  if (result.added > 0 || result.removed > 0 || isFirstBoot || iptvChanged) {
     db.data.channels = result.channels;
     dirty = true;
     console.log(`[DB] Channels reconciled: +${result.added} added, -${result.removed} removed (${result.pluginCount} plugins, ${liveCount} live)`);

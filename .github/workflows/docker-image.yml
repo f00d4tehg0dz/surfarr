@@ -27,6 +27,16 @@ jobs:
           for f in $(find server/src api-server/src api-server/scripts -name '*.js'); do node --check "$f"; done
           if grep -q $'\r' docker/entrypoint.sh; then echo "entrypoint.sh has CRLF line endings"; exit 1; fi
 
+      # Unit tests (node:test, no extra packages). FFmpeg is there for the
+      # IPTV relay tests, which skip themselves without it.
+      - name: Test server and API
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          npm ci --prefix server
+          npm test --prefix server
+          npm ci --prefix api-server
+          npm test --prefix api-server
+
       - name: Set up QEMU (arm64 builds for ARM NAS / Raspberry Pi)
         uses: docker/setup-qemu-action@v3
 

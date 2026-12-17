@@ -6,6 +6,9 @@
 //   3:00 AM  — Daily sync from remote VPS API → LowDB cachedVideos
 //   4:00 AM  — Dead-link cleanup (checks reports + validates videos)
 //   Every 1h — Refresh EPG cache (pre-generate XMLTV for the next 24h)
+//   Every 6h — Re-read IPTV playlists and guides (IPTV_REFRESH_HOURS), at :30
+
+const config = require('../config');
 
 const JOBS = [
   {
@@ -22,6 +25,11 @@ const JOBS = [
     name: 'EPG cache refresh',
     due: (d) => d.getMinutes() === 0,
     run: () => require('../epg/generator').invalidateCache(),
+  },
+  {
+    name: 'IPTV refresh',
+    due: (d) => d.getMinutes() === 30 && d.getHours() % Math.max(1, config.iptvRefreshHours) === 0,
+    run: () => require('./dailySync').refreshIptv(),
   },
 ];
 

@@ -5,10 +5,18 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 ## [Unreleased]
 
 ### Added
+- **IPTV channels.** Put a small `.json` with an M3U playlist address in your plugins folder and its channels join the lineup, the M3U and the guide next to the SurfArr ones. Reads `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno` and `group-title`, takes HLS and MPEG-TS streams, and can import an XMLTV guide for them. List a channel more than once and the extra addresses are failovers. Each playlist gets its own number range and a channel keeps its number between refreshes. Playlists are read again every 6 hours. See the new IPTV wiki page (#14).
+- **Commercials and bumpers from playlists.** A plugin can name YAML lists for its commercials and for its bumpers (`"commercials": [...]`, `"bumpers": [...]`), YouTube or archive.org, and a break plays bumper, commercials, bumper between episodes. `COMMERCIALS_YAML` and `BUMPERS_YAML` do the same for every channel with commercial breaks on. Your own clips folder still works and is the fallback (#13).
+- Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build.
 - **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
 - The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
 - **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials.
 - **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
+
+### Changed
+- The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.
+- Working out what's playing no longer looks up a module on every request. On a slow or network disk that was most of the cost of a dashboard refresh.
+- Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
 
 ### Fixed
 - Live channels whose stream only offers separate video and audio (Warner Bros. Classics) failed with "Requested format is not available". They play now (#10).

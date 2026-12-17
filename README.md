@@ -60,7 +60,7 @@ The [wiki](https://github.com/f00d4tehg0dz/surfarr/wiki) covers everything else:
 - [Connecting your media server](https://github.com/f00d4tehg0dz/surfarr/wiki/Connecting-Media-Servers)
 - [Configuration](https://github.com/f00d4tehg0dz/surfarr/wiki/Configuration): every environment variable
 - [Self-hosting the API](https://github.com/f00d4tehg0dz/surfarr/wiki/Self-Hosting-the-API): run your own channel source with MongoDB, alone or next to the public one
-- [Channels](https://github.com/f00d4tehg0dz/surfarr/wiki/Channels), [Dashboard](https://github.com/f00d4tehg0dz/surfarr/wiki/Dashboard), [Plugins](https://github.com/f00d4tehg0dz/surfarr/wiki/Plugins), [Commercials](https://github.com/f00d4tehg0dz/surfarr/wiki/Commercials)
+- [Channels](https://github.com/f00d4tehg0dz/surfarr/wiki/Channels), [Dashboard](https://github.com/f00d4tehg0dz/surfarr/wiki/Dashboard), [Plugins](https://github.com/f00d4tehg0dz/surfarr/wiki/Plugins), [Commercials](https://github.com/f00d4tehg0dz/surfarr/wiki/Commercials), [IPTV](https://github.com/f00d4tehg0dz/surfarr/wiki/IPTV)
 - [Troubleshooting](https://github.com/f00d4tehg0dz/surfarr/wiki/Troubleshooting)
 
 Coming from RetroArr? Change the image to `f00d4tehg0dz/surfarr:latest` and keep the `retroarr-db` volume. Your channels and tuner carry over.

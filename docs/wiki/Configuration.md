@@ -20,6 +20,10 @@ SurfArr is configured with environment variables, set in your compose file, a `.
 |---|---|---|
 | `HOUSE_RULE_MIN_MINUTES` | | Minimum episode length in minutes, per genre. Anything not listed uses 15. The compose file ships `Cartoons=6,Kids=6,Talk TV=5` |
 | `COMMERCIALS_DIR` | `./data/commercials` | Folder of your own commercial clips. See [Commercials](Commercials) |
+| `COMMERCIALS_YAML` | | Playlist lists (file names in the plugins folder, comma separated) with commercials for every channel that has breaks on |
+| `BUMPERS_YAML` | | The same for bumpers, the short idents that open and close a break |
+| `COMMERCIAL_BREAK_SECONDS` | `150` | How long the commercials in a break run when they come from playlists |
+| `IPTV_REFRESH_HOURS` | `6` | How often IPTV playlists and guides are read again. More IPTV settings are on the [IPTV](IPTV) page |
 | `PLUGINS_DIR` | `./plugins` | Where installed plugins are stored (in Docker, on the db volume) |
 | `DB_PATH` | `./db/db.json` | SurfArr's local database file |
 

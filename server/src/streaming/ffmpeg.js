@@ -13,6 +13,7 @@
 
 const { spawn } = require('child_process');
 const config = require('../config');
+const { extraProtocols } = require('../iptv/m3u');
 
 const SCALE_MAP = {
   '360p': '640:360',
@@ -168,6 +169,48 @@ function createLiveStream(source, outputStream, mode) {
 }
 
 /**
+ * Relay a direct IPTV stream (HLS, MPEG-TS or DASH over http/https).
+ * Copy mode passes the stream through untouched; transcode is the fallback
+ * for streams a player can't take as they are.
+ *
+ * @param {{url: string, headers?: object}} input
+ */
+function createIptvStream(input, outputStream, mode) {
+  const scale = SCALE_MAP[config.streamQuality] || SCALE_MAP['720p'];
+  const headers = input.headers || {};
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
+  // The playlist came from the network: never let it reach local files.
+  // http(s) plus whatever IPTV_ALLOW_PROTOCOLS adds ("file" can't be added).
+  args.push('-protocol_whitelist', ['http', 'https', 'tcp', 'tls', 'crypto', ...extraProtocols()].join(','));
+  const isHttp = /^https?:\/\//i.test(input.url);
+  const ua = headers['User-Agent'] || headers['user-agent'];
+  if (isHttp && ua) args.push('-user_agent', ua);
+  const headerLines = Object.entries(headers)
+    .filter(([k]) => !/^user-agent$/i.test(k))
+    .map(([k, v]) => `${k}: ${String(v).replace(/[\r\n]/g, ' ')}`);
+  // These are options of the http protocol; FFmpeg refuses them on anything else
+  if (isHttp) {
+    if (headerLines.length) args.push('-headers', headerLines.join('\r\n') + '\r\n');
+    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
+    args.push('-rw_timeout', '15000000');
+  }
+  // -live_start_index belongs to the HLS demuxer only
+  if (/\.m3u8(\?|#|$)/i.test(input.url)) args.push('-live_start_index', '-3');
+  args.push('-i', input.url, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn');
+  if (mode === 'transcode') {
+    args.push(
+      '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
+      '-vf', `scale=${scale}:force_original_aspect_ratio=decrease,pad=${scale}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2'
+    );
+  } else {
+    args.push('-c:v', 'copy', '-c:a', 'copy');
+  }
+  args.push('-fflags', '+genpts', '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '1024', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1');
+  return spawnFfmpeg(args, outputStream);
+}
+
+/**
  * Transcode a local video file (e.g. a commercial) to MPEG-TS.
  */
 function createLocalStream(filePath, outputStream) {
@@ -237,4 +280,4 @@ function spawnFfmpeg(args, outputStream) {
   return proc;
 }
 
-module.exports = { createStream, createLiveStream, createLocalStream };
+module.exports = { createStream, createLiveStream, createLocalStream, createIptvStream };

@@ -54,7 +54,11 @@ router.get('/nowplaying', (req, res) => {
           isPlugin: ch.isPlugin || false,
           isLive: true,
           isOnline: ch.liveOnline !== false,
-          nowPlaying: ch.liveVideoId
+          isIptv: ch.isIptv || false,
+          logoUrl: ch.logoUrl || '',
+          nowPlaying: ch.isIptv
+            ? { videoId: null, title: ch.name, seekSeconds: 0, duration: 0, isLive: true }
+            : ch.liveVideoId
             ? { videoId: ch.liveVideoId, title: (ch.cachedVideos[0] && ch.cachedVideos[0].title) || ch.name, seekSeconds: 0, duration: 0, isLive: true }
             : null,
         };
