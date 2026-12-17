@@ -29,6 +29,16 @@ test('parseApiUrls refuses what is not an http(s) URL, and says what it refused'
   assert.deepEqual(config.invalidApiUrls('https://a.example'), []);
 });
 
+test('an API address is a bare base URL: no login, no query, no fragment', () => {
+  assert.deepEqual(config.parseApiUrls('https://user:secret@a.example'), []);
+  assert.deepEqual(config.parseApiUrls('https://token@a.example'), []);
+  assert.deepEqual(config.parseApiUrls('https://a.example/?x=1'), []);
+  assert.deepEqual(config.parseApiUrls('https://a.example/#x'), []);
+  assert.deepEqual(config.parseApiUrls('http://'), []);
+  assert.deepEqual(config.parseApiUrls('https://a.example/api/v1/ http://10.0.0.5:3001'), ['https://a.example/api/v1', 'http://10.0.0.5:3001'], 'a path and a LAN address are fine');
+  assert.equal(config.invalidApiUrls('https://user:secret@a.example').length, 1, 'and the Settings page is told which one it refused');
+});
+
 const grid = (id, n) => ({ id, channelNumber: n, name: id, decade: '80s', category: 'Cartoons' });
 const live = (slug, n) => ({ slug, channelNumber: n, name: slug, videoId: 'abcdefghijk' });
 
