@@ -22,7 +22,7 @@
     "express-rate-limit": "^7.4.0",
     "express-slow-down": "^2.0.3",
     "helmet": "^7.1.0",
-    "mongoose": "^8.5.0",
+    "mongoose": "^8.24.10",
     "morgan": "^1.10.0",
     "winston": "^3.13.0"
   }

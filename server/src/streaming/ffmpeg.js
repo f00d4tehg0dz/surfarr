@@ -277,6 +277,26 @@ function spawnFfmpeg(args, outputStream) {
 
   proc.on('close', (code) => end(code, stderrTail));
 
+  // Stopping a stream (viewer changed channel, closed the player): SIGTERM
+  // alone is not enough. Once the viewer is gone our side of the pipe stops
+  // reading, FFmpeg blocks writing to it and never gets round to exiting,
+  // and the process sits there holding a tuner. Drop our end of the pipe so
+  // its write fails, and SIGKILL it if it still hasn't gone.
+  const kill = proc.kill.bind(proc);
+  proc.kill = (signal = 'SIGTERM') => {
+    try { proc.stdout.unpipe(outputStream); } catch {}
+    try { proc.stdout.destroy(); } catch {}
+    const sent = kill(signal);
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const force = setTimeout(() => {
+        if (proc.exitCode === null && proc.signalCode === null) kill('SIGKILL');
+      }, 3000);
+      force.unref();
+      proc.once('exit', () => clearTimeout(force));
+    }
+    return sent;
+  };
+
   return proc;
 }
 

@@ -30,6 +30,7 @@ jobs:
       # Unit tests (node:test, no extra packages). FFmpeg is there for the
       # IPTV relay tests, which skip themselves without it.
       - name: Test server and API
+        timeout-minutes: 10
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           npm ci --prefix server

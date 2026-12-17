@@ -20,11 +20,21 @@ const USER_AGENT = `SurfArr/${pkg.version} (+https://github.com/f00d4tehg0dz/sur
 
 // Tiny GET-JSON helper on Node's built-in fetch (no axios): query params, a
 // timeout, and throwing on non-2xx with err.response = { status, data }.
+// Largest API answer we'll read. A full channel list is a few MB.
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+
 function createClient(baseUrl) {
   const base = String(baseUrl || '').replace(/\/+$/, '');
+  const baseOrigin = new URL(base).origin;
   return {
     async get(path, { params, timeout = 15000 } = {}) {
+      // Paths are ours ('/config', '/videos/channel/<encoded slug>'), but make
+      // sure nothing can turn one into a request to another host.
+      if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) {
+        throw new Error(`bad API path: ${String(path).slice(0, 80)}`);
+      }
       const url = new URL(base + path);
+      if (url.origin !== baseOrigin) throw new Error(`API path left ${baseOrigin}`);
       for (const [k, v] of Object.entries(params || {})) {
         if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
       }
@@ -32,7 +42,13 @@ function createClient(baseUrl) {
         headers: { Accept: 'application/json', 'User-Agent': USER_AGENT },
         signal: AbortSignal.timeout(timeout),
       });
+      const declared = parseInt(res.headers.get('content-length') || '0', 10);
+      if (declared > MAX_RESPONSE_BYTES) {
+        res.body?.cancel?.();
+        throw new Error(`API answer too large (${Math.round(declared / 1048576)} MB)`);
+      }
       const text = await res.text();
+      if (text.length > MAX_RESPONSE_BYTES) throw new Error('API answer too large');
       let data = text;
       try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
       if (!res.ok) {

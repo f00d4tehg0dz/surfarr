@@ -150,12 +150,23 @@ function splitApiList(value) {
     .filter(Boolean);
 }
 
+// An API address is a base URL and nothing else: http(s), no user name or
+// password in it (they'd be sent to whatever it points at and show up in
+// logs and the dashboard), no ?query and no #fragment. These come from
+// REMOTE_API_URL and from the Settings page (admin only, see requireAdmin.js).
+function isApiBaseUrl(candidate) {
+  try {
+    const u = new URL(candidate);
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password && !u.search && !u.hash && !!u.hostname;
+  } catch {
+    return false;
+  }
+}
+
 function parseApiUrls(value) {
   const out = [];
   for (const candidate of splitApiList(value)) {
-    let ok = false;
-    try { ok = /^https?:$/.test(new URL(candidate).protocol); } catch { /* not a URL */ }
-    if (ok && !out.includes(candidate)) out.push(candidate);
+    if (isApiBaseUrl(candidate) && !out.includes(candidate)) out.push(candidate);
   }
   return out;
 }
