@@ -138,7 +138,16 @@ test('a break clip that is gone is skipped, marked dead and the show goes on', a
 
 let media;
 let origin;
+let relayBlocked = ''; // set when FFmpeg can't open a socket here (some sandboxes)
 const hits = [];
+
+// Relay tests need FFmpeg to reach a local HTTP server. Skip, don't fail,
+// where the machine doesn't allow it.
+const relayOk = (t) => {
+  if (!relayBlocked) return true;
+  t.skip(relayBlocked);
+  return false;
+};
 
 test.before(async () => {
   if (!hasFfmpeg) return;
@@ -151,6 +160,13 @@ test.before(async () => {
     { encoding: 'utf8' }
   );
   assert.equal(gen.status, 0, gen.stderr);
+  // A minute long, for the stop test: it must still be playing when stopped
+  const long = spawnSync(
+    config.ffmpegPath,
+    ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-t', '60', '-c:v', 'mpeg2video', '-q:v', '20', '-f', 'mpegts', path.join(media, 'long.ts')],
+    { encoding: 'utf8' }
+  );
+  assert.equal(long.status, 0, long.stderr);
   fs.writeFileSync(path.join(media, 'whole.ts'), Buffer.concat(fs.readdirSync(media).filter((f) => /^seg\d+\.ts$/.test(f)).sort().map((f) => fs.readFileSync(path.join(media, f)))));
   origin = await serve((req, res) => {
     hits.push({ url: req.url, ua: req.headers['user-agent'], referer: req.headers.referer });
@@ -162,6 +178,8 @@ test.before(async () => {
     res.writeHead(200, { 'Content-Type': file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t' });
     fs.createReadStream(file).pipe(res);
   });
+  const probe = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', `${origin.url}/whole.ts`, '-f', 'null', '-'], { encoding: 'utf8', timeout: 20000 });
+  if (probe.status !== 0) relayBlocked = `ffmpeg can't open a local socket here (${(probe.stderr || '').trim().split('\n').pop()})`;
 });
 test.after(async () => {
   if (origin) await origin.close();
@@ -183,13 +201,15 @@ function relay(input, mode) {
 
 const isMpegTs = (buf) => buf.length > 188 * 3 && buf[0] === 0x47 && buf[188] === 0x47 && buf[376] === 0x47;
 
-test('IPTV: an MPEG-TS stream is relayed as it is', needsFfmpeg, async () => {
+test('IPTV: an MPEG-TS stream is relayed as it is', needsFfmpeg, async (t) => {
+  if (!relayOk(t)) return;
   const { code, data } = await relay({ url: `${origin.url}/whole.ts` }, 'copy');
   assert.equal(code, 0);
   assert.ok(isMpegTs(data), 'MPEG-TS out');
 });
 
-test('IPTV: an HLS playlist is relayed, with the playlist\'s headers', needsFfmpeg, async () => {
+test('IPTV: an HLS playlist is relayed, with the playlist\'s headers', needsFfmpeg, async (t) => {
+  if (!relayOk(t)) return;
   hits.length = 0;
   const { code, data } = await relay({ url: `${origin.url}/live.m3u8`, headers: { 'User-Agent': 'TestTV/1.0', Referer: 'https://tv.example/' } }, 'copy');
   assert.equal(code, 0);
@@ -213,6 +233,26 @@ test('IPTV: a dead address fails instead of hanging', needsFfmpeg, async () => {
   const { code, data } = await relay({ url: `${origin.url}/dead.ts` }, 'copy');
   assert.notEqual(code, 0);
   assert.equal(data.length, 0);
+});
+
+test('stopping a stream ends FFmpeg even when nobody is reading it', needsFfmpeg, async () => {
+  // The viewer went away: nothing reads the output, FFmpeg fills the pipe
+  // and blocks. A stop has to end it anyway, or it holds a tuner for good.
+  const out = new PassThrough({ highWaterMark: 16 * 1024 });
+  out.pause();
+  const q = quiet();
+  try {
+    const proc = ffmpeg.createLocalStream(path.join(media, 'long.ts'), out);
+    await new Promise((r) => setTimeout(r, 2500));
+    assert.equal(proc.exitCode, null, 'still playing before the stop');
+    const exited = new Promise((r) => proc.once('exit', () => r(true)));
+    proc.kill('SIGTERM');
+    const gone = await Promise.race([exited, new Promise((r) => setTimeout(() => r(false), 6000))]);
+    if (!gone) spawnSync('kill', ['-9', String(proc.pid)]);
+    assert.equal(gone, true, 'FFmpeg exited after the stop');
+  } finally {
+    q.restore();
+  }
 });
 
 // Tune a channel through a real HTTP response and read the first bytes
@@ -253,7 +293,8 @@ async function tune(channel) {
   }
 }
 
-test('issue #14: when the first stream URL is dead the next one plays', needsFfmpeg, async () => {
+test('issue #14: when the first stream URL is dead the next one plays', needsFfmpeg, async (t) => {
+  if (!relayOk(t)) return;
   hits.length = 0;
   const channel = {
     id: 'ch-iptv-tv-failover', isLive: true, isIptv: true, enabled: true, name: 'Failover', channelNumber: 1000, settings: {},
