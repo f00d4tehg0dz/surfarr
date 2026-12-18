@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useIptvSources, useIptvPreview, useSaveIptvSource, useDeleteIptvSource, useRefreshIptv } from '../../hooks/useIptv';
 import LoadingSpinner from '../shared/LoadingSpinner';
-import { EMPTY_FORM, formToConfig, configToForm, chosenKeys, filterChannels, buildSaveConfig } from './iptvForm';
+import { EMPTY_FORM, formToConfig, configToForm, chosenKeys, filterChannels, buildSaveConfig, howText } from './iptvForm';
+import IptvChannels from './IptvChannels';
+import IptvProfiles from './IptvProfiles';
 
 // Settings → IPTV. Point SurfArr at an M3U playlist (type the address, or
 // paste the same JSON you could drop in the plugins folder), look at what is
@@ -25,11 +27,11 @@ function ago(iso) {
   return `${Math.round(mins / 1440)} days ago`;
 }
 
-// Playlist addresses carry the provider login: show the host, not the lot
+// Playlist addresses carry the provider login, in the query or in the path
+// itself (…/iptv/<user>/<token>/Channels): show the host and nothing more
 function shortAddress(value) {
   try {
-    const u = new URL(value);
-    return u.host + (u.pathname.length > 1 ? u.pathname : '');
+    return new URL(value).host;
   } catch {
     return value;
   }
@@ -46,7 +48,7 @@ function Logo({ src }) {
   );
 }
 
-function SourceRow({ source, busy, onEdit, onRefresh, onToggle, onRemove, confirming, onAskRemove }) {
+function SourceRow({ source, busy, profileName, onEdit, onChannels, onRefresh, onToggle, onRemove, confirming, onAskRemove }) {
   const range = source.firstNumber !== null ? (source.firstNumber === source.lastNumber ? ` · ${source.firstNumber}` : ` · ${source.firstNumber}–${source.lastNumber}`) : '';
   return (
     <li className="rounded-m3-sm border border-m3-border bg-m3-bg/40 p-3.5">
@@ -62,7 +64,8 @@ function SourceRow({ source, busy, onEdit, onRefresh, onToggle, onRemove, confir
               <>
                 {count(source.channels, 'channel')}{range}
                 {' · '}{source.chosen ? 'your picks' : 'whole playlist'}
-                {' · '}{source.hasGuide ? `guide for ${source.guideChannels}` : 'no guide'}
+                {' · '}{source.hasGuide ? `guide for ${source.guideChannels} of ${source.channels}` : 'no guide'}
+                {profileName ? ` · ${profileName} profile` : ''}
                 {' · read '}{ago(source.fetchedAt)}
               </>
             ) : (
@@ -74,9 +77,18 @@ function SourceRow({ source, busy, onEdit, onRefresh, onToggle, onRemove, confir
               Couldn't read it last time: {source.error}.{source.channels > 0 ? ' The channels from before stay in the lineup.' : ''}
             </div>
           )}
+          {source.enabled && source.guideError && (
+            <div className="mt-1.5 text-xs text-m3-error">The guide could not be read: {source.guideError}.</div>
+          )}
+          {source.enabled && source.hasGuide && !source.guideError && source.channels > 0 && source.guideChannels < source.channels && (
+            <div className="mt-1.5 text-xs text-m3-muted">
+              {count(source.channels - source.guideChannels, 'channel')} found nothing in the guide. Open Channels to pick their guide channel by hand.
+            </div>
+          )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1">
           {source.enabled && <button type="button" className="btn-ghost" disabled={busy} onClick={onRefresh}>Refresh</button>}
+          {source.enabled && <button type="button" className="btn-ghost" disabled={busy} onClick={onChannels}>Channels</button>}
           <button type="button" className="btn-ghost" disabled={busy} onClick={onEdit}>Edit</button>
           <button type="button" className="btn-ghost" disabled={busy} onClick={onToggle}>{source.enabled ? 'Turn off' : 'Turn on'}</button>
           {confirming ? (
@@ -108,7 +120,11 @@ export function ChannelPicker({ preview, selected, maxChannels, editing, saving,
         <p className="mt-1.5 text-sm text-m3-textSecondary">
           {preview.config.name} has {count(preview.total, 'channel')} in {count(preview.groups.length, 'group')}.
           {preview.guide?.ok && ` The guide covers ${preview.guide.channels.toLocaleString()} of them.`}
+          {preview.guide?.ok && preview.guide.channels < preview.total && ' For the rest you can pick a guide channel by hand once the source is added (its Channels list).'}
         </p>
+        {preview.guide?.ok && preview.guide.error && (
+          <p className="mt-1 text-sm text-m3-error">One of the guides could not be read ({preview.guide.error}).</p>
+        )}
         {preview.guide && !preview.guide.ok && (
           <p className="mt-1 text-sm text-m3-error">The guide could not be read ({preview.guide.error}). You can still add the channels.</p>
         )}
@@ -165,7 +181,7 @@ export function ChannelPicker({ preview, selected, maxChannels, editing, saving,
                 </span>
               </span>
               {c.streams > 1 && <span className="badge-offline shrink-0" title="Extra addresses for the same channel, used when the first one fails">{c.streams - 1} backup{c.streams > 2 ? 's' : ''}</span>}
-              {c.hasGuide && <span className="badge-online shrink-0">Guide</span>}
+              {c.hasGuide && <span className="badge-online shrink-0" title={howText(c.guideHow)}>Guide</span>}
             </label>
           </li>
         ))}
@@ -221,8 +237,11 @@ export default function IptvPanel() {
   const [previewKey, setPreviewKey] = useState(0); // a fresh picker (search, group) for each read
   const [notice, setNotice] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
+  const [channelsOf, setChannelsOf] = useState(null); // source whose channel list is open
 
   const sources = data?.sources || [];
+  const profiles = data?.profiles || [];
+  const listed = sources.find((s) => s.id === channelsOf) || null;
   const maxChannels = data?.maxChannels || preview?.maxChannels || 500;
   const busy = saver.isPending || remover.isPending || refresher.isPending;
   const editing = sources.find((s) => s.id === editingId) || null;
@@ -327,13 +346,15 @@ export default function IptvPanel() {
   }
 
   function applySuggestedGuide() {
-    const epg = preview.suggestedEpg;
+    // A playlist may name several guides: take them all
+    const all = preview.suggestedEpgs?.length ? preview.suggestedEpgs : [preview.suggestedEpg];
+    const epg = all.length === 1 ? all[0] : all;
     if (mode === 'json') {
       try {
         setJsonText(JSON.stringify({ ...JSON.parse(jsonText), epg }, null, 2));
       } catch { /* the text was valid a moment ago */ }
     } else {
-      setForm((f) => ({ ...f, epg }));
+      setForm((f) => ({ ...f, epg: all.join('\n') }));
     }
     // Read again with the guide, keeping the ticks made so far
     runPreview({ ...preview.config, epg, include: selected.size ? [...selected] : undefined }, false);
@@ -427,11 +448,13 @@ export default function IptvPanel() {
                   source={s}
                   busy={busy}
                   confirming={confirmRemove === s.id}
+                  profileName={s.profile && s.profile !== 'ffmpeg' ? profiles.find((p) => p.id === s.profile)?.name : ''}
                   onAskRemove={() => setConfirmRemove(s.id)}
-                  onEdit={() => startEdit(s)}
+                  onEdit={() => { setChannelsOf(null); startEdit(s); }}
+                  onChannels={() => { setNotice(null); setConfirmRemove(null); saver.reset(); setChannelsOf(channelsOf === s.id ? null : s.id); }}
                   onRefresh={() => { setNotice(null); setConfirmRemove(null); refresher.mutate(s.id); }}
                   onToggle={() => { setNotice(null); setConfirmRemove(null); saver.mutate({ id: s.id, config: { ...s.config, enabled: !s.enabled } }); }}
-                  onRemove={() => { setNotice(null); setConfirmRemove(null); if (editingId === s.id) resetEditor(); remover.mutate(s.id); }}
+                  onRemove={() => { setNotice(null); setConfirmRemove(null); if (editingId === s.id) resetEditor(); if (channelsOf === s.id) setChannelsOf(null); remover.mutate(s.id); }}
                 />
               ))}
             </ul>
@@ -440,9 +463,32 @@ export default function IptvPanel() {
             </p>
           </>
         )}
-        {busy && !preview && <LoadingSpinner size="sm" text="Working..." />}
-        {actionError && !preview && <p className="text-sm text-m3-error">{actionError.message}</p>}
+        {busy && !preview && !listed && <LoadingSpinner size="sm" text="Working..." />}
+        {actionError && !preview && !listed && <p className="text-sm text-m3-error">{actionError.message}</p>}
       </div>
+
+      {listed && (
+        <IptvChannels
+          key={listed.id}
+          source={listed}
+          profiles={profiles}
+          saving={saver.isPending}
+          saveError={saver.error}
+          onClose={() => setChannelsOf(null)}
+          onSave={(config, done) => {
+            setNotice(null);
+            saver.mutate({ id: listed.id, config }, {
+              onSuccess: (r) => {
+                done();
+                const saved = r.sources?.find((s) => s.id === r.id);
+                setNotice({ pending: r.pending, error: saved?.error || null, text: r.pending
+                  ? `Saved ${listed.name}. A sync is running, so the changes show up as soon as that finishes.`
+                  : `Saved ${listed.name}: the guide now covers ${saved?.guideChannels ?? 0} of ${count(saved?.channels ?? 0, 'channel')}.` });
+              },
+            });
+          }}
+        />
+      )}
 
       {/* Add or edit */}
       <div className="panel space-y-4 p-5 sm:p-6">
@@ -462,10 +508,13 @@ export default function IptvPanel() {
                 placeholder="https://example.com/playlist.m3u" value={form.iptv} onChange={(e) => setField('iptv', e.target.value)} />
             </div>
             <div>
-              <label className="label" htmlFor="iptv-epg">Guide address (XMLTV, optional)</label>
-              <input id="iptv-epg" className="input font-mono" type="url" inputMode="url" spellCheck={false} autoComplete="off"
+              <label className="label" htmlFor="iptv-epg">Guide addresses (XMLTV, optional, one per line)</label>
+              <textarea id="iptv-epg" className="input font-mono" rows={2} spellCheck={false} autoComplete="off"
                 placeholder="https://example.com/guide.xml.gz" value={form.epg} onChange={(e) => setField('epg', e.target.value)} />
-              <p className="mt-1.5 text-xs text-m3-muted">Without a guide the channels still work; the TV guide just shows the channel name.</p>
+              <p className="mt-1.5 text-xs text-m3-muted">
+                Plain or gzipped XMLTV, any size. A channel finds itself by tvg-id, then by name; with several guides the first that has it wins.
+                Without a guide the channels still work; the TV guide just shows the channel name.
+              </p>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
@@ -501,6 +550,13 @@ export default function IptvPanel() {
             <p className="-mt-2 text-xs text-m3-muted">
               Give each playlist its own range (1000s, 2000s…) so it can't land on a SurfArr channel or a plugin.
             </p>
+            <div>
+              <label className="label" htmlFor="iptv-profile">Stream profile</label>
+              <select id="iptv-profile" className="input" value={form.profile || 'ffmpeg'} onChange={(e) => setField('profile', e.target.value)}>
+                {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}{p.id === 'ffmpeg' ? ' (default)' : ''}</option>)}
+              </select>
+              <p className="mt-1.5 text-xs text-m3-muted">How this source's channels are fetched and handed on. Single channels can have their own (Channels, once it is added).</p>
+            </div>
           </div>
         ) : (
           <div>
@@ -511,7 +567,9 @@ export default function IptvPanel() {
               The same thing you could save as a <code className="font-mono">.json</code> file in the plugins folder. Keys:{' '}
               <code className="font-mono">name</code>, <code className="font-mono">iptv</code>, <code className="font-mono">epg</code>,{' '}
               <code className="font-mono">channelNumberStart</code>, <code className="font-mono">numberOffset</code>,{' '}
-              <code className="font-mono">keepNumbers</code>, <code className="font-mono">group</code>, <code className="font-mono">include</code>.
+              <code className="font-mono">keepNumbers</code>, <code className="font-mono">group</code>, <code className="font-mono">include</code>,{' '}
+              <code className="font-mono">epgMap</code>, <code className="font-mono">profile</code>, <code className="font-mono">profiles</code>.{' '}
+              <code className="font-mono">epg</code> may be a list.
             </p>
           </div>
         )}
@@ -545,6 +603,8 @@ export default function IptvPanel() {
           onSave={save}
         />
       )}
+
+      <IptvProfiles profiles={profiles} />
     </div>
   );
 }

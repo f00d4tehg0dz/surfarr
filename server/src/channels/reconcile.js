@@ -148,6 +148,8 @@ function reconcileChannels(existingChannels, pluginChannels, remoteConfig) {
         // IPTV channels (iptv/iptvSources.js)
         isIptv: expected.isIptv || undefined,
         iptvSource: expected.iptvSource,
+        iptvKey: expected.iptvKey,
+        iptvProfile: expected.iptvProfile,
         tvgId: expected.tvgId,
         streamUrls: expected.streamUrls,
         logoUrl: expected.logoUrl,

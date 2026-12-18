@@ -23,6 +23,7 @@ const ffmpeg = require('./ffmpeg');
 const commercials = require('./commercials');
 const breaks = require('./breaks');
 const { isAllowedStreamUrl } = require('../iptv/m3u');
+const iptvProfiles = require('../iptv/profiles');
 const virtualClock = require('../channels/virtualClock');
 const { getDb } = require('../db/lowdb');
 
@@ -445,14 +446,20 @@ async function startLiveChannelStream(channel, res) {
 // as MP4 for the dashboard's player, see ffmpeg.iptvOutputArgs). When it stops working move
 // to the channel's next URL (failover) and come back round to the first. A
 // URL that dies in copy mode gets one more go as a transcode.
+//
+// The channel's stream profile (iptv/profiles.js) decides the rest: the
+// request headers, whether it is always converted, or whether its MPEG-TS
+// is handed on without FFmpeg at all ("proxy").
 // ---------------------------------------------------------------------------
 const iptvNeedsTranscode = new Set(); // `${channelId}|${url}`
+const iptvNotProxyable = new Set(); // `${channelId}|${url}`: not MPEG-TS, needs FFmpeg
 const IPTV_RETRY_DELAY_MS = 1500;
 
 function startIptvChannelStream(channel, res, opts = {}) {
   const channelId = channel.id;
   // "mp4" is for the dashboard's own player: a browser can't play MPEG-TS
   const mp4 = opts.format === 'mp4';
+  const profile = iptvProfiles.get(getDb(), channel.iptvProfile);
   const streams = (channel.streamUrls || []).filter((s) => s && s.url && isAllowedStreamUrl(s.url));
   if (!streams.length) {
     return res.status(503).json({ error: 'This IPTV channel has no stream URL. Check its playlist.' });
@@ -500,15 +507,28 @@ function startIptvChannelStream(channel, res, opts = {}) {
     if (isClosed) return;
     const input = streams[index % streams.length];
     const key = `${mp4 ? 'mp4|' : ''}${channelId}|${input.url}`;
-    let mode = iptvNeedsTranscode.has(key) ? 'transcode' : 'copy';
+    let mode = profile.mode === 'transcode' || iptvNeedsTranscode.has(key) ? 'transcode' : 'copy';
     let plan = null;
+    let probed = false;
     if (mp4) {
       // Pass through what a browser can play, convert the rest
-      plan = mode === 'transcode' ? { video: 'transcode', audio: 'transcode' } : ffmpeg.browserPlan(await ffmpeg.probeIptv(input));
+      if (mode === 'transcode') {
+        plan = { video: 'transcode', audio: 'transcode' };
+      } else {
+        const seen = await ffmpeg.probeIptv(input, profile);
+        probed = !!seen;
+        plan = ffmpeg.browserPlan(seen);
+      }
       if (isClosed) return;
       if (plan.video !== 'copy' && plan.audio !== 'copy') mode = 'transcode'; // nothing gentler left to try
     }
-    const proc = ffmpeg.createIptvStream(input, res, mode, mp4 ? { container: 'mp4', plan } : {});
+    // "proxy": the provider's MPEG-TS goes to the tuner as it is. A browser
+    // can't take MPEG-TS, and an HLS address isn't one, so those use FFmpeg.
+    const proxied = !mp4 && profile.mode === 'proxy' && /^https?:\/\//i.test(input.url) && !/\.m3u8(\?|#|$)/i.test(input.url) && !iptvNotProxyable.has(key);
+    if (proxied) mode = 'proxy';
+    const proc = proxied
+      ? ffmpeg.createProxyStream(input, res, profile)
+      : ffmpeg.createIptvStream(input, res, mode, mp4 ? { container: 'mp4', plan, profile, probed } : { profile });
     currentProc = proc;
     activeProcs.get(channelId).add(proc);
 
@@ -518,6 +538,14 @@ function startIptvChannelStream(channel, res, opts = {}) {
       if (isClosed) return;
 
       const ranOk = info.elapsedMs >= 20000 || info.bytes >= 2 * 1024 * 1024;
+
+      // Proxy was asked for but this address isn't plain MPEG-TS: FFmpeg, at once
+      if (info.notTs) {
+        iptvNotProxyable.add(key);
+        console.log(`[IPTV] ${channelId}: not an MPEG-TS stream, so it can't be proxied. Using FFmpeg for it.`);
+        setImmediate(next);
+        return;
+      }
 
       // A second MP4 can't be joined onto one that has started: hang up, and
       // the player tunes in again (as a full conversion if this one died young).

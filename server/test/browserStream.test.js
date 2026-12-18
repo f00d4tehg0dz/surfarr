@@ -68,7 +68,7 @@ test('the browser gets fragmented MP4', () => {
   const mp4 = (mode, plan) => ffmpeg.iptvOutputArgs(mode, { container: 'mp4', plan });
   const pass = mp4('copy', { video: 'copy', audio: 'copy' });
   assert.deepEqual(pass, ['-c:v', 'copy', '-c:a', 'copy', '-bsf:a', 'aac_adtstoasc', '-fflags', '+genpts', '-avoid_negative_ts', 'make_zero',
-    '-max_muxing_queue_size', '1024', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1']);
+    '-max_muxing_queue_size', '1024', '-movflags', '+frag_keyframe+empty_moov+delay_moov+default_base_moof', '-f', 'mp4', 'pipe:1']);
 
   const audioOnly = mp4('copy', { video: 'copy', audio: 'transcode' });
   assert.equal(after(audioOnly, '-c:v'), 'copy');
@@ -81,15 +81,21 @@ test('the browser gets fragmented MP4', () => {
   assert.equal(after(videoOnly, '-force_key_frames'), 'expr:gte(t,n_forced*2)');
   assert.equal(after(videoOnly, '-c:a'), 'copy');
 
+  // "none" only means the quick look saw none. Nothing is switched off on
+  // that word: a picture or sound that turns up late is converted.
   const radio = mp4('copy', { video: 'none', audio: 'copy' });
-  assert.ok(radio.includes('-vn') && !radio.includes('-c:v'));
+  assert.ok(!radio.includes('-vn') && !radio.includes('-an'));
+  assert.equal(after(radio, '-c:v'), 'libx264');
   assert.equal(after(radio, '-frag_duration'), '2000000', 'no keyframes to cut on, so cut on time');
+  const silent = mp4('copy', { video: 'copy', audio: 'none' });
+  assert.ok(!silent.includes('-an'), 'sound the probe missed is still let through');
+  assert.equal(after(silent, '-c:a'), 'aac');
 
   // The fallback after a pass-through that would not play
   const forced = mp4('transcode', { video: 'copy', audio: 'copy' });
   assert.equal(after(forced, '-c:v'), 'libx264');
   assert.equal(after(forced, '-c:a'), 'aac');
-  assert.ok(mp4('transcode', { video: 'none', audio: 'copy' }).includes('-vn'), 'still no video to convert on a radio channel');
+  assert.equal(after(mp4('transcode', { video: 'none', audio: 'copy' }), '-frag_duration'), '2000000', 'a radio channel still cuts on time');
   assert.equal(after(mp4('copy', undefined), '-c:v'), 'libx264', 'no plan: convert');
 
   const whole = ffmpeg.iptvArgs(input, 'copy', { container: 'mp4', plan: { video: 'copy', audio: 'copy' } });
@@ -119,6 +125,29 @@ function boxes(buf) {
   }
   return out;
 }
+// How many bytes of AAC decoder settings (AudioSpecificConfig) the MP4's
+// header carries. 0 = a sound track a browser can't decode.
+function aacConfigBytes(buf) {
+  const at = buf.indexOf('esds', 0, 'latin1');
+  if (at < 0) return 0;
+  let p = at + 8; // box type + version/flags
+  const descriptor = () => {
+    const tag = buf[p++];
+    let len = 0;
+    for (let i = 0; i < 4; i++) {
+      const b = buf[p++];
+      len = (len << 7) | (b & 0x7f);
+      if (!(b & 0x80)) break;
+    }
+    return { tag, len };
+  };
+  if (descriptor().tag !== 0x03) return 0; // ES_Descriptor
+  p += 3;
+  if (descriptor().tag !== 0x04) return 0; // DecoderConfigDescriptor
+  p += 13;
+  const info = descriptor(); // DecoderSpecificInfo
+  return info.tag === 0x05 ? info.len : 0;
+}
 function toMp4(file) {
   const plan = ffmpeg.browserPlan(probe(file));
   const r = spawnSync(config.ffmpegPath, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', file, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn',
@@ -139,6 +168,9 @@ test('H.264 + AAC is passed through into MP4 a browser can play as it arrives', 
   assert.deepEqual(plan, { video: 'copy', audio: 'copy' });
   const order = boxes(bytes);
   assert.deepEqual(order.slice(0, 2), ['ftyp', 'moov'], 'the header comes first, before any video');
+  // The bug this guards: sound passed through from MPEG-TS arrived in an MP4
+  // whose header had no AAC decoder settings, and browsers played it silent.
+  assert.ok(aacConfigBytes(bytes) >= 2, 'the sound track says how to decode it');
   assert.ok(order.filter((b) => b === 'moof').length >= 3, `one fragment per keyframe (${order.join(' ')})`);
   assert.equal(order.includes('mfra'), true);
   assert.deepEqual(streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
@@ -232,7 +264,9 @@ test('?format=mp4 plays an IPTV channel as MP4', async () => {
   assert.equal(r.body.length, 5000);
   assert.equal(r.calls.length, 1, 'one FFmpeg, and when it ends so does the response: a second MP4 can not be glued on');
   assert.equal(r.calls[0].mode, 'copy');
-  assert.deepEqual(r.calls[0].opts, { container: 'mp4', plan: { video: 'copy', audio: 'copy' } });
+  assert.equal(r.calls[0].opts.container, 'mp4');
+  assert.deepEqual(r.calls[0].opts.plan, { video: 'copy', audio: 'copy' });
+  assert.equal(r.calls[0].opts.profile.id, 'ffmpeg', 'the default stream profile');
 });
 
 test('without ?format a tuner still gets MPEG-TS from the same channel', async () => {
@@ -254,7 +288,7 @@ test('without ?format a tuner still gets MPEG-TS from the same channel', async (
       req.on('error', reject);
     });
     assert.equal(type, 'video/MP2T');
-    assert.deepEqual(calls, [{ mode: 'copy', opts: {} }]);
+    assert.deepEqual(calls.map((c) => [c.mode, c.opts.container, c.opts.profile.id]), [['copy', undefined, 'ffmpeg']]);
   } finally {
     ffmpeg.createIptvStream = real.create;
     ffmpeg.probeIptv = real.probe;
@@ -304,6 +338,20 @@ test('the dashboard is told to play an IPTV channel from the stream endpoint', a
   const list = await (await fetch(`${base}/api/channels/nowplaying`)).json();
   assert.equal(list.length, 1);
   assert.deepEqual(list[0].nowPlaying, { videoId: `iptv:${ch.id}`, title: 'Test', seekSeconds: 0, duration: 0, isLive: true });
+  // With a guide, the dashboard shows what is on instead of the channel's name
+  const iptvSources = require('../src/iptv/iptvSources');
+  const now = Date.now();
+  ch.iptvSource = 'tv';
+  ch.iptvKey = 'name:test';
+  iptvSources._guides.set('tv', { programmes: new Map([['name:test', [{ start: now - 60000, stop: now + 60000, title: 'The News', desc: 'Tonight', icon: '' }]]]), matched: new Map(), channels: [], errors: [] });
+  try {
+    const np = (await (await fetch(`${base}/api/channels/nowplaying`)).json())[0].nowPlaying;
+    assert.equal(np.title, 'The News');
+    assert.deepEqual(np.programme, { title: 'The News', desc: 'Tonight', start: now - 60000, stop: now + 60000 });
+    assert.equal(np.videoId, `iptv:${ch.id}`);
+  } finally {
+    iptvSources._guides.clear();
+  }
   assert.equal(list[0].isIptv, true);
   assert.ok(!JSON.stringify(list).includes('SECRET'));
 });
