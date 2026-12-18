@@ -96,7 +96,7 @@ function playableQueue(channel, count) {
  * @param {string} channelId
  * @param {import('http').ServerResponse} res
  */
-async function startChannelStream(channelId, res) {
+async function startChannelStream(channelId, res, opts = {}) {
   const db = getDb();
   const channel = db.data.channels.find((c) => c.id === channelId);
 
@@ -109,7 +109,7 @@ async function startChannelStream(channelId, res) {
   }
 
   if (channel.isIptv) {
-    return startIptvChannelStream(channel, res);
+    return startIptvChannelStream(channel, res, opts);
   }
 
   if (channel.isLive) {
@@ -441,26 +441,32 @@ async function startLiveChannelStream(channel, res) {
 // ---------------------------------------------------------------------------
 // IPTV channels (direct HLS / MPEG-TS streams from an M3U playlist)
 //
-// Nothing to resolve and no clock: relay the URL. When it stops working move
+// Nothing to resolve and no clock: relay the URL (as MPEG-TS for tuners, or
+// as MP4 for the dashboard's player, see ffmpeg.iptvOutputArgs). When it stops working move
 // to the channel's next URL (failover) and come back round to the first. A
 // URL that dies in copy mode gets one more go as a transcode.
 // ---------------------------------------------------------------------------
 const iptvNeedsTranscode = new Set(); // `${channelId}|${url}`
 const IPTV_RETRY_DELAY_MS = 1500;
 
-function startIptvChannelStream(channel, res) {
+function startIptvChannelStream(channel, res, opts = {}) {
   const channelId = channel.id;
+  // "mp4" is for the dashboard's own player: a browser can't play MPEG-TS
+  const mp4 = opts.format === 'mp4';
   const streams = (channel.streamUrls || []).filter((s) => s && s.url && isAllowedStreamUrl(s.url));
   if (!streams.length) {
     return res.status(503).json({ error: 'This IPTV channel has no stream URL. Check its playlist.' });
   }
-  const maxFails = Math.max(6, streams.length * 2);
+  // A browser is waiting on a spinner, so it gets fewer tries than a tuner
+  const maxFails = mp4 ? streams.length + 1 : Math.max(6, streams.length * 2);
 
-  res.setHeader('Content-Type', 'video/MP2T');
+  res.setHeader('Content-Type', mp4 ? 'video/mp4' : 'video/MP2T');
   res.setHeader('Cache-Control', 'no-cache, no-store');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.flushHeaders();
+  // Tuners want the headers at once. For MP4 they go out with the first
+  // bytes, so a channel that won't start can still answer with an error.
+  if (!mp4) res.flushHeaders();
 
   if (!activeProcs.has(channelId)) activeProcs.set(channelId, new Set());
 
@@ -481,12 +487,28 @@ function startIptvChannelStream(channel, res) {
   res.on('close', cleanup);
   res.on('error', cleanup);
 
-  function relay() {
+  function hangUp() {
+    cleanup();
+    try {
+      // (Content-Type was set for the video; json() would keep it)
+      if (!res.headersSent) res.status(503).type('json').json({ error: 'This channel is not answering right now.' });
+      else res.end();
+    } catch {}
+  }
+
+  async function relay() {
     if (isClosed) return;
     const input = streams[index % streams.length];
-    const key = `${channelId}|${input.url}`;
-    const mode = iptvNeedsTranscode.has(key) ? 'transcode' : 'copy';
-    const proc = ffmpeg.createIptvStream(input, res, mode);
+    const key = `${mp4 ? 'mp4|' : ''}${channelId}|${input.url}`;
+    let mode = iptvNeedsTranscode.has(key) ? 'transcode' : 'copy';
+    let plan = null;
+    if (mp4) {
+      // Pass through what a browser can play, convert the rest
+      plan = mode === 'transcode' ? { video: 'transcode', audio: 'transcode' } : ffmpeg.browserPlan(await ffmpeg.probeIptv(input));
+      if (isClosed) return;
+      if (plan.video !== 'copy' && plan.audio !== 'copy') mode = 'transcode'; // nothing gentler left to try
+    }
+    const proc = ffmpeg.createIptvStream(input, res, mode, mp4 ? { container: 'mp4', plan } : {});
     currentProc = proc;
     activeProcs.get(channelId).add(proc);
 
@@ -496,6 +518,15 @@ function startIptvChannelStream(channel, res) {
       if (isClosed) return;
 
       const ranOk = info.elapsedMs >= 20000 || info.bytes >= 2 * 1024 * 1024;
+
+      // A second MP4 can't be joined onto one that has started: hang up, and
+      // the player tunes in again (as a full conversion if this one died young).
+      if (mp4 && info.bytes > 0) {
+        if (!ranOk && mode === 'copy') iptvNeedsTranscode.add(key);
+        hangUp();
+        return;
+      }
+
       if (ranOk) {
         // It was playing and dropped: reconnect to the same URL first
         fails = 0;
@@ -506,8 +537,7 @@ function startIptvChannelStream(channel, res) {
         if (mode === 'copy' && (code !== 0 || info.bytes < 64 * 1024)) iptvNeedsTranscode.add(key);
         if (fails >= maxFails) {
           console.error(`[IPTV] ${channelId}: no stream URL is working (${why}) — ending stream`);
-          cleanup();
-          try { res.end(); } catch {}
+          hangUp();
           return;
         }
         if (streams.length > 1) {
@@ -518,11 +548,18 @@ function startIptvChannelStream(channel, res) {
           console.warn(`[IPTV] ${channelId}: stream failed (${why}) — retrying${mode === 'copy' ? ' with a transcode' : ''}`);
         }
       }
-      setTimeout(relay, ranOk ? 500 : IPTV_RETRY_DELAY_MS);
+      setTimeout(next, ranOk ? 500 : IPTV_RETRY_DELAY_MS);
     });
   }
 
-  relay();
+  function next() {
+    relay().catch((err) => {
+      console.error(`[IPTV] ${channelId}: ${err.message}`);
+      hangUp();
+    });
+  }
+
+  next();
 }
 
 function getActiveStreamCount() {

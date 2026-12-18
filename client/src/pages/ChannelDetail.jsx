@@ -80,7 +80,7 @@ export default function ChannelDetail() {
 
           <button type="button" onClick={() => channel.enabled && openPlayer(channel)}
             className="relative hidden min-h-[220px] overflow-hidden bg-m3-black md:block scanlines" aria-label="Watch">
-            {np?.videoId && <img src={thumb(np.videoId)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />}
+            {thumb(np?.videoId) && <img src={thumb(np.videoId)} alt="" className="absolute inset-0 h-full w-full object-cover opacity-80" />}
             <div className="absolute inset-0 bg-gradient-to-t from-black/90 to-transparent" />
             <div className="absolute inset-x-0 bottom-0 p-4 text-left">
               <div className="eyebrow !text-[10px]">On now</div>

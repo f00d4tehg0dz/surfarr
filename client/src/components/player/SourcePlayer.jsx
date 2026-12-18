@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { isArchiveId, archiveFileUrl, youtubeEmbedUrl } from '../shared/media';
+import { isArchiveId, archiveFileUrl, youtubeEmbedUrl, isIptvId } from '../shared/media';
+import IptvPlayer from './IptvPlayer';
 
-// Plays one video from whichever source it lives on: a YouTube embed, or a
-// plain <video> for Internet Archive MP4 files. Starts at `seekSeconds` so
+// Plays one video from whichever source it lives on: a YouTube embed, a
+// plain <video> for Internet Archive MP4 files, or an IPTV channel's stream. Starts at `seekSeconds` so
 // the virtual clock stays in sync; rebuild it (change `key`) to re-tune.
 export default function SourcePlayer({ videoId, seekSeconds = 0, controls = true, title = 'SurfArr', className = 'absolute inset-0 h-full w-full' }) {
   const ref = useRef(null);
@@ -22,6 +23,7 @@ export default function SourcePlayer({ videoId, seekSeconds = 0, controls = true
   }, [videoId, archive]); // eslint-disable-line react-hooks/exhaustive-deps — seek only on (re)tune
 
   if (!videoId) return null;
+  if (isIptvId(videoId)) return <IptvPlayer videoId={videoId} controls={controls} title={title} className={className} />;
   if (archive) {
     return (
       <video

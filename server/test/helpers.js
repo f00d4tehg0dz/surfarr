@@ -54,6 +54,24 @@ function quiet() {
   };
 }
 
+// Can FFmpeg read from a server in THIS process? (Some sandboxes give it no
+// sockets.) It has to be asked without blocking: spawnSync would freeze the
+// very server it is trying to reach, and return only when it times out.
+function ffmpegReaches(ffmpegPath, url) {
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    let err = '';
+    const proc = spawn(ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', url, '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    const timer = setTimeout(() => proc.kill('SIGKILL'), 15000);
+    proc.stderr.on('data', (d) => { err += d; });
+    proc.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, why: e.message }); });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ ok: code === 0, why: err.trim().split('\n').pop() || `exit ${code}` });
+    });
+  });
+}
+
 const video = (id, duration, extra = {}) => ({ id, title: `Video ${id}`, duration, isDead: false, ...extra });
 
-module.exports = { tmpDir, stubDb, serve, quiet, video };
+module.exports = { tmpDir, stubDb, serve, quiet, video, ffmpegReaches };

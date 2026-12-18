@@ -1,6 +1,13 @@
 // Where a video's bytes live — client copy of api-server/src/content/mediaSource.js.
 // Video IDs are YouTube IDs or "ia:<archive.org identifier>/<file path>".
+// An IPTV channel has no video, it is a stream: its id is "iptv:<channel id>".
 const IA_PREFIX = 'ia:';
+const IPTV_PREFIX = 'iptv:';
+
+export const isIptvId = (id) => typeof id === 'string' && id.startsWith(IPTV_PREFIX);
+
+// The server passes the channel on as MP4, which a <video> tag can play
+export const iptvStreamUrl = (id) => `/stream/${encodeURIComponent(id.slice(IPTV_PREFIX.length))}?format=mp4`;
 
 export const isArchiveId = (id) => typeof id === 'string' && id.startsWith(IA_PREFIX);
 
