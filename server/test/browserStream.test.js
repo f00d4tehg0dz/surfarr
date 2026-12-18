@@ -11,7 +11,7 @@ const path = require('path');
 const http = require('http');
 const { spawnSync } = require('child_process');
 const express = require('express');
-const { stubDb, tmpDir, serve, quiet } = require('./helpers');
+const { stubDb, tmpDir, serve, quiet, ffmpegReaches } = require('./helpers');
 
 process.env.PLUGINS_DIR = tmpDir();
 process.env.COMMERCIALS_DIR = tmpDir();
@@ -182,6 +182,10 @@ test.after(async () => {
 const real = { create: ffmpeg.createIptvStream, probe: ffmpeg.probeIptv };
 const H264 = [v('h264', 'yuv420p'), a('aac')];
 
+// Every request on its own connection: a kept-alive one that the server has
+// meanwhile closed would fail the next test with ECONNRESET.
+const fresh = { agent: false };
+
 // script: url → { bytes, code, elapsedMs }   probes: url → streams | null
 async function tune(id, query, script, probes = {}) {
   const calls = [];
@@ -198,7 +202,7 @@ async function tune(id, query, script, probes = {}) {
   const q = quiet();
   try {
     const res = await new Promise((resolve, reject) => {
-      http.get(`${base}/stream/${id}${query}`, (r) => {
+      http.get(`${base}/stream/${id}${query}`, fresh, (r) => {
         const chunks = [];
         r.on('data', (c) => chunks.push(c));
         r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: Buffer.concat(chunks) }));
@@ -243,7 +247,7 @@ test('without ?format a tuner still gets MPEG-TS from the same channel', async (
   };
   try {
     const type = await new Promise((resolve, reject) => {
-      const req = http.get(`${base}/stream/${ch.id}`, (res) => {
+      const req = http.get(`${base}/stream/${ch.id}`, fresh, (res) => {
         resolve(res.headers['content-type']); // headers arrive at once, before any video
         req.destroy();
       });
@@ -313,9 +317,9 @@ test('a real H.264 channel reaches the browser as MP4', needsFfmpeg, async (t) =
     fs.createReadStream(ts).pipe(res);
   });
   try {
-    const reachable = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', `${origin.url}/relay.ts`, '-f', 'null', '-'], { encoding: 'utf8', timeout: 20000 });
-    if (reachable.status !== 0) {
-      t.skip(`ffmpeg can't open a local socket here (${(reachable.stderr || '').trim().split('\n').pop()})`);
+    const reach = await ffmpegReaches(config.ffmpegPath, `${origin.url}/relay.ts`);
+    if (!reach.ok) {
+      t.skip(`ffmpeg can't open a local socket here (${reach.why})`);
       return;
     }
     const ch = channel([`${origin.url}/relay.ts`]);
@@ -323,7 +327,7 @@ test('a real H.264 channel reaches the browser as MP4', needsFfmpeg, async (t) =
     let res;
     try {
       res = await new Promise((resolve, reject) => {
-        http.get(`${base}/stream/${ch.id}?format=mp4`, (r) => {
+        http.get(`${base}/stream/${ch.id}?format=mp4`, fresh, (r) => {
           const chunks = [];
           r.on('data', (c) => chunks.push(c));
           r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: Buffer.concat(chunks) }));
@@ -337,6 +341,9 @@ test('a real H.264 channel reaches the browser as MP4', needsFfmpeg, async (t) =
     const order = boxes(res.body);
     assert.deepEqual(order.slice(0, 2), ['ftyp', 'moov']);
     assert.ok(order.includes('moof'));
+    const out = path.join(media, 'relayed.mp4');
+    fs.writeFileSync(out, res.body);
+    assert.deepEqual(probe(out).map((s) => s.codec_name).sort(), ['aac', 'h264'], 'passed through, not converted');
     assert.equal(streamManager.getActiveStreamCount(), 0, 'the tuner is free again');
   } finally {
     await origin.close();
