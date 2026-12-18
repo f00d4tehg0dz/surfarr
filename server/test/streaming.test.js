@@ -13,7 +13,7 @@ const { EventEmitter } = require('events');
 const { PassThrough } = require('stream');
 const { spawnSync } = require('child_process');
 const express = require('express');
-const { stubDb, tmpDir, serve, quiet, video } = require('./helpers');
+const { stubDb, tmpDir, serve, quiet, video, ffmpegReaches } = require('./helpers');
 
 process.env.PLUGINS_DIR = tmpDir();
 process.env.COMMERCIALS_DIR = tmpDir();
@@ -178,8 +178,8 @@ test.before(async () => {
     res.writeHead(200, { 'Content-Type': file.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t' });
     fs.createReadStream(file).pipe(res);
   });
-  const probe = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', `${origin.url}/whole.ts`, '-f', 'null', '-'], { encoding: 'utf8', timeout: 20000 });
-  if (probe.status !== 0) relayBlocked = `ffmpeg can't open a local socket here (${(probe.stderr || '').trim().split('\n').pop()})`;
+  const reach = await ffmpegReaches(config.ffmpegPath, `${origin.url}/whole.ts`);
+  if (!reach.ok) relayBlocked = `ffmpeg can't open a local socket here (${reach.why})`;
 });
 test.after(async () => {
   if (origin) await origin.close();
@@ -266,7 +266,7 @@ async function tune(channel) {
   const q = quiet();
   try {
     return await new Promise((resolve, reject) => {
-      const req = http.get(`http://127.0.0.1:${server.address().port}/stream/${channel.id}`, (res) => {
+      const req = http.get(`http://127.0.0.1:${server.address().port}/stream/${channel.id}`, { agent: false }, (res) => {
         const chunks = [];
         let size = 0;
         const done = () => {
