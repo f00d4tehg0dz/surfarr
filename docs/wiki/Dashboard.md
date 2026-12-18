@@ -44,6 +44,7 @@ Plugins is the add-on store: community channel packs you can install with one cl
 - **Device Name**: the tuner name your media server shows.
 - **Stream Quality**: 360p, 480p, 720p or 1080p.
 - **Tuner Count**: how many channels can stream at once.
+- **IPTV** (its own tab): add channels from an M3U playlist. Paste the address, load the channels, tick the ones you want. See [IPTV](IPTV).
 - **Data Sync**: **Sync Now** pulls the latest lineup immediately instead of waiting for the nightly sync.
 
 ## Report

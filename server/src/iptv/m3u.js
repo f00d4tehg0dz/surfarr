@@ -112,6 +112,16 @@ function parseM3u(text) {
   return entries;
 }
 
+// Many playlists name their guide in the first line:
+//   #EXTM3U x-tvg-url="https://example.com/guide.xml.gz"
+function playlistGuideUrl(text) {
+  const first = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
+  if (!/^#EXTM3U/i.test(first)) return '';
+  const attrs = parseAttributes(first);
+  const url = String(attrs['x-tvg-url'] || attrs['url-tvg'] || attrs['tvg-url'] || '').split(',')[0].trim();
+  return /^https?:\/\//i.test(url) ? url : '';
+}
+
 function slugify(str) {
   return String(str).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -200,4 +210,4 @@ function assignNumbers(channels, opts = {}) {
   return out;
 }
 
-module.exports = { parseM3u, groupChannels, assignNumbers, isAllowedStreamUrl, extraProtocols, slugify };
+module.exports = { parseM3u, groupChannels, assignNumbers, isAllowedStreamUrl, extraProtocols, playlistGuideUrl, slugify };

@@ -4,7 +4,7 @@
 // Same shape as before: retroApi.get/post/put/patch/delete resolve to { data, status }
 // and reject with an Error carrying err.response = { status, data }.
 const BASE = '/api';
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 10_000; // a call can ask for longer: retroApi.post(path, body, { timeout })
 
 // Admin key (only needed when the server sets ADMIN_TOKEN). Stored per
 // browser; sent on every API call so settings/plugins/channel edits work.
@@ -16,7 +16,7 @@ export function setAdminKey(key) {
   try { key ? localStorage.setItem(ADMIN_KEY_STORAGE, key) : localStorage.removeItem(ADMIN_KEY_STORAGE); } catch { /* private mode */ }
 }
 
-async function request(method, path, { params, body } = {}) {
+async function request(method, path, { params, body, timeout = TIMEOUT_MS } = {}) {
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params || {})) {
     if (v !== undefined && v !== null && v !== '') qs.set(k, String(v));
@@ -33,7 +33,7 @@ async function request(method, path, { params, body } = {}) {
       method,
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch (e) {
     throw new Error(e?.name === 'TimeoutError' ? 'The SurfArr server took too long to answer.' : 'Network error');
@@ -55,11 +55,11 @@ async function request(method, path, { params, body } = {}) {
 }
 
 const retroApi = {
-  get: (path, opts = {}) => request('GET', path, { params: opts.params }),
-  delete: (path, opts = {}) => request('DELETE', path, { params: opts.params }),
-  post: (path, body, opts = {}) => request('POST', path, { body, params: opts.params }),
-  put: (path, body, opts = {}) => request('PUT', path, { body, params: opts.params }),
-  patch: (path, body, opts = {}) => request('PATCH', path, { body, params: opts.params }),
+  get: (path, opts = {}) => request('GET', path, { params: opts.params, timeout: opts.timeout }),
+  delete: (path, opts = {}) => request('DELETE', path, { params: opts.params, timeout: opts.timeout }),
+  post: (path, body, opts = {}) => request('POST', path, { body, params: opts.params, timeout: opts.timeout }),
+  put: (path, body, opts = {}) => request('PUT', path, { body, params: opts.params, timeout: opts.timeout }),
+  patch: (path, body, opts = {}) => request('PATCH', path, { body, params: opts.params, timeout: opts.timeout }),
 };
 
 export default retroApi;

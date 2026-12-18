@@ -208,13 +208,15 @@ async function syncGlobalBreakPool(db) {
 
 /**
  * Read the IPTV playlists again and bring the lineup in line with them.
- * Runs every few hours (scheduler.js); a sync does the same as its first step.
+ * Runs every few hours (scheduler.js) and when a source is changed in the
+ * dashboard ({ only: id } reads just that playlist); a sync does the same as
+ * its first step.
  */
-async function refreshIptv() {
+async function refreshIptv(opts = {}) {
   const db = getDb();
   if (syncInProgress) return { skipped: true, reason: 'sync in progress' };
   if (!iptv.loadSources().length && !Object.keys(db.data.iptv || {}).length) return { skipped: true, reason: 'no IPTV sources' };
-  const report = await iptv.refresh(db);
+  const report = await iptv.refresh(db, { only: opts.only });
   const r = reconcileChannels(
     db.data.channels,
     [...loadPlugins(), ...remotePluginChannels(db.data.channels), ...iptv.channelsFromCache(db)],

@@ -36,6 +36,7 @@ const streamRoute = require('./routes/streamRoute');
 const reportsRoute = require('./reports/reportRoute');
 const debugRoute = require('./routes/debugRoute');
 const pluginRepoRoute = require('./routes/pluginRepoRoute');
+const iptvRoute = require('./routes/iptvRoute');
 
 const pkg = require('../package.json');
 
@@ -110,6 +111,8 @@ async function main() {
     app.set('trust proxy', /^\d+$/.test(tp) ? parseInt(tp, 10) : tp === 'true' ? true : tp);
   }
   app.use(cors());
+  // Picking a few thousand channels out of a playlist is a long list
+  app.use('/api/iptv', express.json({ limit: '2mb' }));
   app.use(express.json());
 
   // HDHomeRun device endpoints (no /api prefix — Plex/Jellyfin expect root paths)
@@ -131,6 +134,7 @@ async function main() {
   app.use('/api/reports', reportsRoute);
   app.use('/api/debug', debugLimiter, debugRoute);
   app.use('/api/plugins', pluginRepoRoute);
+  app.use('/api/iptv', iptvRoute);
 
   // Status endpoint
   app.get('/api/status', (req, res) => {
