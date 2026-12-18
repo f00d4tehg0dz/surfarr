@@ -6,7 +6,24 @@ IPTV channels are live: there is no schedule, no commercial breaks and no conten
 
 ## Adding a playlist
 
-Create a small `.json` file in your `plugins/` folder (in Docker that's on the db volume, the same place installed plugins live):
+### From the dashboard
+
+Open **Settings → IPTV**.
+
+1. Paste the address of your M3U playlist, and the address of its XMLTV guide if you have one. If the playlist names its own guide, SurfArr offers to use it.
+2. Click **Load channels**. SurfArr reads the playlist and lists what's in it. Nothing is added yet.
+3. Search or pick a group, and tick the channels you want. A **Guide** badge marks the channels the guide covers, and **backups** marks channels that come with spare stream addresses.
+4. Click **Add to my lineup**. The channels are on your tuner straight away.
+
+Tick everything and the source follows the playlist, so channels your provider adds later show up too. Tick only some and only those are kept.
+
+Each source can be refreshed, edited (to change your picks or its numbering), switched off or removed from the same page. Prefer JSON? The **JSON** switch on that page takes the same config described below, and you can still preview and pick channels from it.
+
+The IPTV page is only shown to an admin (your local network, or the admin key if you set `ADMIN_TOKEN`), because a playlist address usually has your provider login in it. For the same reason the address is shortened on screen, and the channel list the dashboard and API hand out never includes stream addresses.
+
+### With a file
+
+The dashboard writes a small `.json` file in your `plugins/` folder (in Docker that's on the db volume, the same place installed plugins live). You can write the same file by hand:
 
 `plugins/italy.json`
 
@@ -30,6 +47,7 @@ Then run a sync (*Settings → Sync Now*) or restart. One file per playlist, as 
 | `numberOffset` | Use the playlist's own numbers (`tvg-chno`) plus this. `1000` turns channel 7 into 1007 |
 | `keepNumbers` | `true` uses the playlist's own numbers as they are |
 | `group` | Put every channel from this playlist in one group, whatever the playlist says |
+| `include` | Only these channels: a list of `tvg-id`s or channel names, e.g. `["rai1.it", "Rai 2"]`. Leave it out for the whole playlist. This is what ticking channels in the dashboard writes |
 | `enabled` | `false` takes the whole playlist out of the lineup without deleting the file |
 
 ### Channel numbers
@@ -83,7 +101,7 @@ Switch a single channel off in the dashboard like any other channel. It stays of
 
 ## Limits
 
-- `IPTV_MAX_CHANNELS` (default 500) channels are taken from each playlist. Media servers get slow with thousands of channels, so trim big playlists down to what you watch.
+- `IPTV_MAX_CHANNELS` (default 500) channels are taken from each playlist. Media servers get slow with thousands of channels, so pick the ones you watch (the dashboard lists up to 5,000 channels of a playlist to choose from).
 - IPTV channels play through the tuner and the M3U (Plex, Jellyfin, Emby, IPTV players). They don't play in the dashboard's browser player.
 - Each viewer of an IPTV channel is a separate connection to the source. If your provider limits connections, set `TUNER_COUNT` to match.
 - Reordering and regrouping channels from the dashboard isn't there yet. Use `channelNumberStart`, `numberOffset` and `group` in the source file.

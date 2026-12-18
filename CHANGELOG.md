@@ -6,6 +6,7 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ### Added
 - **IPTV channels.** Put a small `.json` with an M3U playlist address in your plugins folder and its channels join the lineup, the M3U and the guide next to the SurfArr ones. Reads `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno` and `group-title`, takes HLS and MPEG-TS streams, and can import an XMLTV guide for them. List a channel more than once and the extra addresses are failovers. Each playlist gets its own number range and a channel keeps its number between refreshes. Playlists are read again every 6 hours. See the new IPTV wiki page (#14).
+- **IPTV tab in Settings.** Add IPTV from the dashboard: paste an M3U address (and a guide address, or use the one the playlist names), load the channels, search or filter by group, tick the ones you want and add them to your lineup. Sources can be refreshed, edited, switched off and removed there, and there's a JSON box if you'd rather paste a config. A source file can now list `"include"` to keep only some channels of a playlist.
 - **Commercials and bumpers from playlists.** A plugin can name YAML lists for its commercials and for its bumpers (`"commercials": [...]`, `"bumpers": [...]`), YouTube or archive.org, and a break plays bumper, commercials, bumper between episodes. `COMMERCIALS_YAML` and `BUMPERS_YAML` do the same for every channel with commercial breaks on. Your own clips folder still works and is the fallback (#13).
 - Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build.
 - **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
@@ -19,6 +20,8 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
 
 ### Fixed
+- IPTV stream addresses (which usually carry your provider login) were in the channel list the API hands out without an admin key. They stay on the server now.
+- The Settings page never showed the version number.
 - Live channels whose stream only offers separate video and audio (Warner Bros. Classics) failed with "Requested format is not available". They play now (#10).
 - The MTV Classics and 80s/90s Commercials packs were filtered down to nothing when synced from their lists.
 - Self-hosted API: `import-live.js` marked a live channel offline whenever YouTube gave no answer about it. Only a stream YouTube reports as ended goes offline now, and `--prune` retires the ones that are gone for good.

@@ -66,6 +66,19 @@ function extractProgrammes(xml, wantedIds, fromMs, toMs) {
   return out;
 }
 
+/** The channel ids a guide has anything for (lower-cased). */
+function channelIds(xml) {
+  const ids = new Set();
+  let m;
+  const channel = /<channel\b[^>]*\bid="([^"]*)"/g;
+  while ((m = channel.exec(xml))) ids.add(decodeEntities(m[1]).toLowerCase());
+  if (ids.size) return ids;
+  // No <channel> list: go by the programmes
+  const programme = /<programme\b[^>]*\bchannel="([^"]*)"/g;
+  while ((m = programme.exec(xml))) ids.add(decodeEntities(m[1]).toLowerCase());
+  return ids;
+}
+
 // Guides are usually served gzipped (.xml.gz), sometimes without saying so
 function decodeGuide(buffer) {
   const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
@@ -73,4 +86,4 @@ function decodeGuide(buffer) {
   return (gz ? zlib.gunzipSync(buf) : buf).toString('utf8');
 }
 
-module.exports = { parseXmltvDate, extractProgrammes, decodeGuide, decodeEntities };
+module.exports = { parseXmltvDate, extractProgrammes, decodeGuide, decodeEntities, channelIds };

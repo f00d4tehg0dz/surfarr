@@ -10,6 +10,15 @@ const router = express.Router();
 const { getDb } = require('../db/lowdb');
 
 // List all channels (with optional decade/category filters)
+// What the API hands out for a channel. An IPTV channel's stream addresses
+// stay on the server: they usually carry the login for the provider, and
+// reading the channel list needs no admin key.
+function publicChannel(ch) {
+  if (!ch || !ch.isIptv) return ch;
+  const { streamUrls, ...rest } = ch;
+  return { ...rest, streamCount: Array.isArray(streamUrls) ? streamUrls.length : 0 };
+}
+
 router.get('/', (req, res) => {
   const db = getDb();
   let channels = db.data.channels;
@@ -32,7 +41,7 @@ router.get('/', (req, res) => {
     channels = channels.filter((c) => !c.isPlugin && !c.isLive);
   }
 
-  res.json(channels);
+  res.json(channels.map(publicChannel));
 });
 
 // Now-playing for all enabled channels (lightweight — no cachedVideos array)
@@ -91,7 +100,7 @@ router.get('/:id', (req, res) => {
   const db = getDb();
   const channel = db.data.channels.find((c) => c.id === req.params.id);
   if (!channel) return res.status(404).json({ error: 'Channel not found' });
-  res.json(channel);
+  res.json(publicChannel(channel));
 });
 
 // Update channel settings (enabled toggle, shuffle, includeCommercials)
@@ -112,7 +121,7 @@ router.patch('/:id', async (req, res) => {
   }
 
   await db.write();
-  res.json(channel);
+  res.json(publicChannel(channel));
 });
 
 module.exports = router;

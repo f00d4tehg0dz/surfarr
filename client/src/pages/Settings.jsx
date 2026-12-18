@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useSettings, useUpdateSettings, useForceSync } from '../hooks/useSettings';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
 import { useStatus } from '../hooks/useSettings';
 import { getAdminKey, setAdminKey } from '../api/retroApi';
+import IptvPanel from '../components/settings/IptvPanel';
 
 function AccessPanel() {
   const { data: status } = useStatus();
@@ -39,8 +41,9 @@ const SOURCE_STATE = {
   down: { label: 'Unreachable', className: 'text-m3-error' },
 };
 
-export default function Settings() {
+function GeneralSettings() {
   const { data: settings, isLoading } = useSettings();
+  const { data: status } = useStatus();
   const { mutate: updateSettings, isPending: isSaving } = useUpdateSettings();
   const { mutate: forceSync, isPending: isSyncing, data: syncResult } = useForceSync();
 
@@ -74,13 +77,7 @@ export default function Settings() {
   );
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <header>
-        <div className="eyebrow">Control room</div>
-        <h1 className="page-title mt-1">Settings</h1>
-        <p className="mt-2 text-sm text-m3-muted">Where the lineup comes from, how it streams, and how your TV apps see this tuner.</p>
-      </header>
-
+    <>
       <AccessPanel />
 
       {/* Status panel */}
@@ -214,6 +211,39 @@ export default function Settings() {
           </div>
         )}
       </div>
+    </>
+  );
+}
+
+const TABS = [
+  { id: 'general', label: 'General' },
+  { id: 'iptv', label: 'IPTV' },
+];
+
+export default function Settings() {
+  // The open tab lives in the address (/settings?tab=iptv) so it can be linked to
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'general';
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header>
+        <div className="eyebrow">Control room</div>
+        <h1 className="page-title mt-1">Settings</h1>
+        <p className="mt-2 text-sm text-m3-muted">Where the lineup comes from, how it streams, and how your TV apps see this tuner.</p>
+      </header>
+
+      <div className="flex gap-2" role="tablist" aria-label="Settings">
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+            className={`chip ${tab === t.id ? 'chip-active' : ''}`}
+            onClick={() => setParams(t.id === 'general' ? {} : { tab: t.id }, { replace: true })}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'iptv' ? <IptvPanel /> : <GeneralSettings />}
     </div>
   );
 }
