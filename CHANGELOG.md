@@ -11,10 +11,11 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build.
 - **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
 - The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
-- **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials.
+- **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials. Now with the Toonami Rising Sun playlist as a second source of blocks.
 - **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
 
 ### Changed
+- Self-hosted API: `import-live.js` switches off a live channel when its line is taken out of `live-channels.yaml`. Before, the channel stayed on the air until you removed it from the database by hand.
 - The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.
 - Working out what's playing no longer looks up a module on every request. On a slow or network disk that was most of the cost of a dashboard refresh.
 - Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.

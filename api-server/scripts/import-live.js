@@ -19,6 +19,9 @@
  *   node scripts/import-live.js --unknown-online  # channels YouTube gave no answer for count as online
  *   node scripts/import-live.js --file other.yaml
  *
+ * A channel whose line is no longer in the YAML is switched off (a full
+ * import only, not --check or --file).
+ *
  * When a stream has ended and the YAML entry (or the stored channel) carries
  * the YouTube channel handle, the importer looks for that channel's current
  * live stream (<channel>/live) and swaps the video ID automatically.
@@ -347,6 +350,19 @@ async function main() {
   }
 
   console.log(`\n✅ ${entries.length} live channels processed, ${online} currently online${isDryRun ? ' (dry run — nothing written)' : ''}`);
+
+  // A line taken out of the list takes the channel off the air. The stored
+  // channel is switched off, not deleted, so it is back when its line is.
+  // (Not with --file: that imports an extra list on top of the main one.)
+  if (!checkOnly && !isDryRun && !fileArg && entries.length) {
+    const listed = entries.map((e) => e.channelNumber);
+    const dropped = await LiveChannel.find({ enabled: { $ne: false }, channelNumber: { $nin: listed } }).lean();
+    if (dropped.length) {
+      await LiveChannel.updateMany({ _id: { $in: dropped.map((d) => d._id) } }, { $set: { enabled: false, isOnline: false } });
+      console.log(`\n⚫ ${dropped.length} no longer in ${path.basename(YAML_PATH)}, switched off:`);
+      for (const d of dropped) console.log(`   CH ${d.channelNumber} ${d.name}`);
+    }
+  }
 
   if (unknown.length) {
     console.log(`\n🟡 ${unknown.length} with no answer from YouTube (state kept as it was): ${unknown.map((u) => u.channelNumber).join(', ')}`);
