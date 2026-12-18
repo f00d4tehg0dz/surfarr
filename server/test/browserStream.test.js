@@ -1,0 +1,344 @@
+'use strict';
+
+// IPTV channels in the dashboard's own player: the server hands the channel
+// out as fragmented MP4 (/stream/<id>?format=mp4), passing through what a
+// browser can play and converting the rest.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { spawnSync } = require('child_process');
+const express = require('express');
+const { stubDb, tmpDir, serve, quiet } = require('./helpers');
+
+process.env.PLUGINS_DIR = tmpDir();
+process.env.COMMERCIALS_DIR = tmpDir();
+
+const db = stubDb({ channels: [] });
+const config = require('../src/config');
+const ffmpeg = require('../src/streaming/ffmpeg');
+
+const hasFfmpeg = spawnSync(config.ffmpegPath, ['-version']).status === 0 && spawnSync(config.ffprobePath, ['-version']).status === 0;
+const needsFfmpeg = { skip: hasFfmpeg ? false : 'ffmpeg / ffprobe are not installed' };
+
+// --- what gets passed through, what gets converted ----------------------------
+
+const v = (codec_name, pix_fmt) => ({ codec_type: 'video', codec_name, pix_fmt });
+const a = (codec_name) => ({ codec_type: 'audio', codec_name });
+
+test('a browser gets H.264 and AAC as they are, anything else converted', () => {
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p'), a('aac')]), { video: 'copy', audio: 'copy' });
+  assert.deepEqual(ffmpeg.browserPlan([a('aac'), v('h264', 'yuvj420p')]), { video: 'copy', audio: 'copy' });
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p'), a('ac3')]), { video: 'copy', audio: 'transcode' });
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p'), a('mp2')]), { video: 'copy', audio: 'transcode' });
+  assert.deepEqual(ffmpeg.browserPlan([v('hevc', 'yuv420p'), a('aac')]), { video: 'transcode', audio: 'copy' });
+  assert.deepEqual(ffmpeg.browserPlan([v('mpeg2video', 'yuv420p'), a('mp2')]), { video: 'transcode', audio: 'transcode' });
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv422p10le'), a('aac')]), { video: 'transcode', audio: 'copy' }, '10-bit H.264 does not play in a browser');
+  assert.deepEqual(ffmpeg.browserPlan([a('aac')]), { video: 'none', audio: 'copy' }, 'a radio channel');
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p')]), { video: 'copy', audio: 'none' });
+  assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p'), { codec_type: 'data', codec_name: 'timed_id3' }, a('aac')]), { video: 'copy', audio: 'copy' });
+  for (const unknown of [null, undefined, [], 'nope']) {
+    assert.deepEqual(ffmpeg.browserPlan(unknown), { video: 'transcode', audio: 'transcode' }, 'no answer from the probe: convert both, that always plays');
+  }
+});
+
+const input = { url: 'https://a.example/live/one.m3u8', headers: { 'User-Agent': 'TestTV/1.0', Referer: 'https://tv.example/' } };
+const after = (args, flag) => args[args.indexOf(flag) + 1];
+
+test('tuners still get MPEG-TS, exactly as before', () => {
+  const copy = ffmpeg.iptvArgs(input, 'copy');
+  assert.deepEqual(copy.slice(0, 4), ['-hide_banner', '-nostdin', '-loglevel', 'error']);
+  assert.equal(after(copy, '-protocol_whitelist'), 'http,https,tcp,tls,crypto');
+  assert.equal(after(copy, '-user_agent'), 'TestTV/1.0');
+  assert.equal(after(copy, '-headers'), 'Referer: https://tv.example/\r\n');
+  assert.equal(after(copy, '-live_start_index'), '-3');
+  assert.ok(copy.indexOf('-i') > copy.indexOf('-protocol_whitelist'), 'the whitelist comes before the input');
+  assert.deepEqual(copy.slice(copy.indexOf('-i')), ['-i', input.url, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn', '-c:v', 'copy', '-c:a', 'copy',
+    '-fflags', '+genpts', '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '1024', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1']);
+  const transcode = ffmpeg.iptvArgs({ url: 'http://a.example/x.ts' }, 'transcode');
+  assert.equal(after(transcode, '-c:v'), 'libx264');
+  assert.equal(after(transcode, '-f'), 'mpegts');
+  assert.ok(!transcode.includes('-live_start_index') && !transcode.includes('-headers') && !transcode.includes('-user_agent'));
+  assert.deepEqual(ffmpeg.iptvArgs(input, 'copy', {}), copy);
+});
+
+test('the browser gets fragmented MP4', () => {
+  const mp4 = (mode, plan) => ffmpeg.iptvOutputArgs(mode, { container: 'mp4', plan });
+  const pass = mp4('copy', { video: 'copy', audio: 'copy' });
+  assert.deepEqual(pass, ['-c:v', 'copy', '-c:a', 'copy', '-bsf:a', 'aac_adtstoasc', '-fflags', '+genpts', '-avoid_negative_ts', 'make_zero',
+    '-max_muxing_queue_size', '1024', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', '-f', 'mp4', 'pipe:1']);
+
+  const audioOnly = mp4('copy', { video: 'copy', audio: 'transcode' });
+  assert.equal(after(audioOnly, '-c:v'), 'copy');
+  assert.equal(after(audioOnly, '-c:a'), 'aac');
+  assert.ok(!audioOnly.includes('-bsf:a'), 'the ADTS filter is only for AAC that is passed through');
+
+  const videoOnly = mp4('copy', { video: 'transcode', audio: 'copy' });
+  assert.equal(after(videoOnly, '-c:v'), 'libx264');
+  assert.match(after(videoOnly, '-vf'), /format=yuv420p$/);
+  assert.equal(after(videoOnly, '-force_key_frames'), 'expr:gte(t,n_forced*2)');
+  assert.equal(after(videoOnly, '-c:a'), 'copy');
+
+  const radio = mp4('copy', { video: 'none', audio: 'copy' });
+  assert.ok(radio.includes('-vn') && !radio.includes('-c:v'));
+  assert.equal(after(radio, '-frag_duration'), '2000000', 'no keyframes to cut on, so cut on time');
+
+  // The fallback after a pass-through that would not play
+  const forced = mp4('transcode', { video: 'copy', audio: 'copy' });
+  assert.equal(after(forced, '-c:v'), 'libx264');
+  assert.equal(after(forced, '-c:a'), 'aac');
+  assert.ok(mp4('transcode', { video: 'none', audio: 'copy' }).includes('-vn'), 'still no video to convert on a radio channel');
+  assert.equal(after(mp4('copy', undefined), '-c:v'), 'libx264', 'no plan: convert');
+
+  const whole = ffmpeg.iptvArgs(input, 'copy', { container: 'mp4', plan: { video: 'copy', audio: 'copy' } });
+  assert.equal(after(whole, '-protocol_whitelist'), 'http,https,tcp,tls,crypto', 'the browser stream is fenced in the same way');
+  assert.equal(after(whole, '-f'), 'mp4');
+});
+
+// --- real FFmpeg: is what comes out really playable MP4? ----------------------
+
+let media;
+const make = (name, codecs) => {
+  const out = path.join(media, name);
+  const r = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '4', ...codecs, '-f', 'mpegts', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return out;
+};
+const probe = (file) => JSON.parse(spawnSync(config.ffprobePath, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,pix_fmt', '-of', 'json', file], { encoding: 'utf8' }).stdout).streams;
+// Top-level MP4 boxes, in order
+function boxes(buf) {
+  const out = [];
+  for (let at = 0; at + 8 <= buf.length; ) {
+    const size = buf.readUInt32BE(at);
+    out.push(buf.toString('latin1', at + 4, at + 8));
+    if (size < 8) break;
+    at += size;
+  }
+  return out;
+}
+function toMp4(file) {
+  const plan = ffmpeg.browserPlan(probe(file));
+  const r = spawnSync(config.ffmpegPath, ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', file, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn',
+    ...ffmpeg.iptvOutputArgs('copy', { container: 'mp4', plan })], { maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(r.status, 0, String(r.stderr));
+  const out = path.join(media, `${path.basename(file)}.mp4`);
+  fs.writeFileSync(out, r.stdout);
+  return { plan, bytes: r.stdout, streams: probe(out) };
+}
+
+test.before(() => {
+  if (hasFfmpeg) media = tmpDir();
+});
+
+test('H.264 + AAC is passed through into MP4 a browser can play as it arrives', needsFfmpeg, () => {
+  const ts = make('h264.ts', ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', '-c:a', 'aac']);
+  const { plan, bytes, streams } = toMp4(ts);
+  assert.deepEqual(plan, { video: 'copy', audio: 'copy' });
+  const order = boxes(bytes);
+  assert.deepEqual(order.slice(0, 2), ['ftyp', 'moov'], 'the header comes first, before any video');
+  assert.ok(order.filter((b) => b === 'moof').length >= 3, `one fragment per keyframe (${order.join(' ')})`);
+  assert.equal(order.includes('mfra'), true);
+  assert.deepEqual(streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
+});
+
+test('MPEG-2 + MP2 (old-style broadcast) is converted to H.264 + AAC', needsFfmpeg, () => {
+  const ts = make('mpeg2.ts', ['-c:v', 'mpeg2video', '-c:a', 'mp2']);
+  const { plan, bytes, streams } = toMp4(ts);
+  assert.deepEqual(plan, { video: 'transcode', audio: 'transcode' });
+  assert.deepEqual(boxes(bytes).slice(0, 2), ['ftyp', 'moov']);
+  assert.deepEqual(streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
+  assert.equal(streams.find((s) => s.codec_type === 'video').pix_fmt, 'yuv420p');
+});
+
+test('H.264 with AC-3 sound keeps the picture and converts the sound', needsFfmpeg, () => {
+  const ts = make('ac3.ts', ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', '-c:a', 'ac3']);
+  const { plan, streams } = toMp4(ts);
+  assert.deepEqual(plan, { video: 'copy', audio: 'transcode' });
+  assert.deepEqual(streams.map((s) => s.codec_name).sort(), ['aac', 'h264']);
+});
+
+// --- the stream endpoint, with FFmpeg and the probe stood in for --------------
+
+const streamManager = require('../src/streaming/streamManager');
+const app = express();
+app.use('/stream', require('../src/routes/streamRoute'));
+app.use('/api/channels', require('../src/routes/channelsRoute'));
+let server;
+let base;
+test.before(async () => {
+  await new Promise((r) => {
+    server = app.listen(0, '127.0.0.1', r);
+  });
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+test.after(async () => {
+  server.closeAllConnections?.();
+  await new Promise((r) => server.close(r));
+});
+
+const real = { create: ffmpeg.createIptvStream, probe: ffmpeg.probeIptv };
+const H264 = [v('h264', 'yuv420p'), a('aac')];
+
+// script: url → { bytes, code, elapsedMs }   probes: url → streams | null
+async function tune(id, query, script, probes = {}) {
+  const calls = [];
+  ffmpeg.probeIptv = async (inp) => (inp.url in probes ? probes[inp.url] : H264);
+  ffmpeg.createIptvStream = (inp, res, mode, opts) => {
+    calls.push({ url: inp.url, mode, opts });
+    const s = script[inp.url] || { bytes: 0, code: 1 };
+    setImmediate(() => {
+      if (s.bytes) res.write(Buffer.alloc(s.bytes, 0x61));
+      res.emit('videoEnd', s.code ?? 0, { bytes: s.bytes, elapsedMs: s.elapsedMs ?? 100, stderrTail: s.bytes ? '' : 'Server returned 404 Not Found' });
+    });
+    return { kill() {} };
+  };
+  const q = quiet();
+  try {
+    const res = await new Promise((resolve, reject) => {
+      http.get(`${base}/stream/${id}${query}`, (r) => {
+        const chunks = [];
+        r.on('data', (c) => chunks.push(c));
+        r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: Buffer.concat(chunks) }));
+      }).on('error', reject);
+    });
+    return { ...res, calls, log: q.lines };
+  } finally {
+    q.restore();
+    ffmpeg.createIptvStream = real.create;
+    ffmpeg.probeIptv = real.probe;
+  }
+}
+
+let n = 0;
+const channel = (urls) => {
+  const ch = { id: `ch-iptv-tv-${++n}`, isLive: true, isIptv: true, enabled: true, name: 'Test', channelNumber: 1000 + n, settings: {}, category: 'News',
+    streamUrls: urls.map((url) => ({ url })), cachedVideos: [{ id: 'iptv:x', duration: 0 }] };
+  db.data.channels = [ch];
+  return ch;
+};
+
+test('?format=mp4 plays an IPTV channel as MP4', async () => {
+  const ch = channel(['http://a.example/one.ts']);
+  const r = await tune(ch.id, '?format=mp4', { 'http://a.example/one.ts': { bytes: 5000 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.type, 'video/mp4');
+  assert.equal(r.body.length, 5000);
+  assert.equal(r.calls.length, 1, 'one FFmpeg, and when it ends so does the response: a second MP4 can not be glued on');
+  assert.equal(r.calls[0].mode, 'copy');
+  assert.deepEqual(r.calls[0].opts, { container: 'mp4', plan: { video: 'copy', audio: 'copy' } });
+});
+
+test('without ?format a tuner still gets MPEG-TS from the same channel', async () => {
+  const ch = channel(['http://a.example/one.ts']);
+  const calls = [];
+  ffmpeg.createIptvStream = (inp, res, mode, opts) => {
+    calls.push({ mode, opts });
+    return { kill() {} }; // a live stream: it does not end by itself
+  };
+  ffmpeg.probeIptv = async () => {
+    throw new Error('a tuner stream is never probed');
+  };
+  try {
+    const type = await new Promise((resolve, reject) => {
+      const req = http.get(`${base}/stream/${ch.id}`, (res) => {
+        resolve(res.headers['content-type']); // headers arrive at once, before any video
+        req.destroy();
+      });
+      req.on('error', reject);
+    });
+    assert.equal(type, 'video/MP2T');
+    assert.deepEqual(calls, [{ mode: 'copy', opts: {} }]);
+  } finally {
+    ffmpeg.createIptvStream = real.create;
+    ffmpeg.probeIptv = real.probe;
+  }
+});
+
+test('a channel that needs converting is converted for the browser', async () => {
+  const ch = channel(['http://a.example/mpeg2.ts']);
+  const r = await tune(ch.id, '?format=mp4', { 'http://a.example/mpeg2.ts': { bytes: 100 } }, { 'http://a.example/mpeg2.ts': [v('mpeg2video', 'yuv420p'), a('ac3')] });
+  assert.deepEqual(r.calls[0].opts.plan, { video: 'transcode', audio: 'transcode' });
+  assert.equal(r.calls[0].mode, 'transcode');
+  const blind = channel(['http://a.example/unknown.ts']);
+  const b = await tune(blind.id, '?format=mp4', { 'http://a.example/unknown.ts': { bytes: 100 } }, { 'http://a.example/unknown.ts': null });
+  assert.deepEqual(b.calls[0].opts.plan, { video: 'transcode', audio: 'transcode' }, 'the probe said nothing: convert, that always plays');
+});
+
+test('the first address is dead: the browser gets the backup', async () => {
+  const ch = channel(['http://a.example/dead.ts', 'http://b.example/ok.ts']);
+  const r = await tune(ch.id, '?format=mp4', { 'http://b.example/ok.ts': { bytes: 4000 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.type, 'video/mp4');
+  assert.equal(r.body.length, 4000);
+  assert.deepEqual(r.calls.map((c) => c.url), ['http://a.example/dead.ts', 'http://b.example/ok.ts']);
+});
+
+test('nothing answers: a clean error for the player, after a few tries', async () => {
+  const ch = channel(['http://a.example/dead.ts', 'http://b.example/dead.ts']);
+  const r = await tune(ch.id, '?format=mp4', {});
+  assert.equal(r.status, 503);
+  assert.match(r.type, /json/);
+  assert.match(JSON.parse(r.body).error, /not answering/);
+  assert.equal(r.calls.length, 3, 'each address, then one more go: a browser is waiting');
+});
+
+test('a pass-through that dies young is converted on the next tune', async () => {
+  const ch = channel(['http://a.example/odd.ts']);
+  const first = await tune(ch.id, '?format=mp4', { 'http://a.example/odd.ts': { bytes: 900, code: 1 } });
+  assert.equal(first.calls[0].mode, 'copy');
+  assert.equal(first.body.length, 900);
+  const second = await tune(ch.id, '?format=mp4', { 'http://a.example/odd.ts': { bytes: 900 } });
+  assert.equal(second.calls[0].mode, 'transcode');
+  assert.deepEqual(second.calls[0].opts.plan, { video: 'transcode', audio: 'transcode' });
+});
+
+test('the dashboard is told to play an IPTV channel from the stream endpoint', async () => {
+  const ch = channel(['http://user:pw@a.example/one.ts?token=SECRET']);
+  const list = await (await fetch(`${base}/api/channels/nowplaying`)).json();
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0].nowPlaying, { videoId: `iptv:${ch.id}`, title: 'Test', seekSeconds: 0, duration: 0, isLive: true });
+  assert.equal(list[0].isIptv, true);
+  assert.ok(!JSON.stringify(list).includes('SECRET'));
+});
+
+// --- the whole way, with real FFmpeg (needs FFmpeg to reach a local server) ---
+
+test('a real H.264 channel reaches the browser as MP4', needsFfmpeg, async (t) => {
+  const ts = make('relay.ts', ['-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '25', '-c:a', 'aac']);
+  const origin = await serve((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    fs.createReadStream(ts).pipe(res);
+  });
+  try {
+    const reachable = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-i', `${origin.url}/relay.ts`, '-f', 'null', '-'], { encoding: 'utf8', timeout: 20000 });
+    if (reachable.status !== 0) {
+      t.skip(`ffmpeg can't open a local socket here (${(reachable.stderr || '').trim().split('\n').pop()})`);
+      return;
+    }
+    const ch = channel([`${origin.url}/relay.ts`]);
+    const q = quiet();
+    let res;
+    try {
+      res = await new Promise((resolve, reject) => {
+        http.get(`${base}/stream/${ch.id}?format=mp4`, (r) => {
+          const chunks = [];
+          r.on('data', (c) => chunks.push(c));
+          r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: Buffer.concat(chunks) }));
+        }).on('error', reject);
+      });
+    } finally {
+      q.restore();
+    }
+    assert.equal(res.status, 200);
+    assert.equal(res.type, 'video/mp4');
+    const order = boxes(res.body);
+    assert.deepEqual(order.slice(0, 2), ['ftyp', 'moov']);
+    assert.ok(order.includes('moof'));
+    assert.equal(streamManager.getActiveStreamCount(), 0, 'the tuner is free again');
+  } finally {
+    await origin.close();
+  }
+});

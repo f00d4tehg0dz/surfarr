@@ -130,7 +130,7 @@ async function refresh(db, opts = {}) {
     if (opts.only && src.id !== opts.only) continue;
     const prev = db.data.iptv[src.id] || { numbers: {}, channels: [] };
     try {
-      const text = (await read(src.playlist, MAX_PLAYLIST_BYTES)).toString('utf8');
+      const text = decodeGuide(await read(src.playlist, MAX_PLAYLIST_BYTES)); // some hosts hand the playlist out gzipped
       let channels = groupChannels(parseM3u(text));
       if (!channels.length) throw new Error('no playable channels in the playlist');
       if (src.include.length) {
@@ -324,7 +324,7 @@ async function preview(input, opts = {}) {
 
   let text;
   try {
-    text = (await read(locate(cfg.iptv, dir), MAX_PLAYLIST_BYTES)).toString('utf8');
+    text = decodeGuide(await read(locate(cfg.iptv, dir), MAX_PLAYLIST_BYTES));
   } catch (err) {
     fail(`Could not read the playlist: ${err.code === 'ENOENT' ? 'no such file in the plugins folder' : err.message}`, 502);
   }

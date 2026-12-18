@@ -1,9 +1,9 @@
-import { isArchiveId, archiveThumbUrl } from './media';
+import { isArchiveId, archiveThumbUrl, isIptvId } from './media';
 
 // Thumbnail for a video id: YouTube (hqdefault always exists; maxres often
 // not) or the Internet Archive item image
 export const thumb = (videoId, q = 'hqdefault') => {
-  if (!videoId) return null;
+  if (!videoId || isIptvId(videoId)) return null; // a live stream has no still
   if (isArchiveId(videoId)) return archiveThumbUrl(videoId);
   return `https://i.ytimg.com/vi/${videoId}/${q}.jpg`;
 };

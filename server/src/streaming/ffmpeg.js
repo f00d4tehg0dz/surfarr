@@ -174,11 +174,12 @@ function createLiveStream(source, outputStream, mode) {
  * for streams a player can't take as they are.
  *
  * @param {{url: string, headers?: object}} input
+ * @param {{container?: 'mp4', plan?: {video: string, audio: string}}} [opts] — for the browser player
  */
-function createIptvStream(input, outputStream, mode) {
-  const scale = SCALE_MAP[config.streamQuality] || SCALE_MAP['720p'];
+// Everything FFmpeg (or ffprobe) needs before "-i" to open an IPTV address
+function iptvInputArgs(input) {
   const headers = input.headers || {};
-  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
+  const args = [];
   // The playlist came from the network: never let it reach local files.
   // http(s) plus whatever IPTV_ALLOW_PROTOCOLS adds ("file" can't be added).
   args.push('-protocol_whitelist', ['http', 'https', 'tcp', 'tls', 'crypto', ...extraProtocols()].join(','));
@@ -196,18 +197,113 @@ function createIptvStream(input, outputStream, mode) {
   }
   // -live_start_index belongs to the HLS demuxer only
   if (/\.m3u8(\?|#|$)/i.test(input.url)) args.push('-live_start_index', '-3');
-  args.push('-i', input.url, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn');
-  if (mode === 'transcode') {
-    args.push(
-      '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
-      '-vf', `scale=${scale}:force_original_aspect_ratio=decrease,pad=${scale}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`,
-      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2'
-    );
-  } else {
-    args.push('-c:v', 'copy', '-c:a', 'copy');
+  return args;
+}
+
+// The dashboard's player is a <video> tag, and a browser only plays H.264
+// (8-bit 4:2:0) with AAC. Whatever a channel sends that already is that gets
+// passed through; the rest is converted. With no answer from the probe both
+// are converted, which always plays.
+function browserPlan(streams) {
+  if (!Array.isArray(streams) || !streams.length) return { video: 'transcode', audio: 'transcode' };
+  const video = streams.find((s) => s && s.codec_type === 'video');
+  const audio = streams.find((s) => s && s.codec_type === 'audio');
+  return {
+    video: !video ? 'none' : video.codec_name === 'h264' && (!video.pix_fmt || /^yuvj?420p$/.test(video.pix_fmt)) ? 'copy' : 'transcode',
+    audio: !audio ? 'none' : audio.codec_name === 'aac' ? 'copy' : 'transcode',
+  };
+}
+
+// Output side of an IPTV relay: MPEG-TS for tuners and IPTV apps, or
+// (opts.container 'mp4') fragmented MP4 a browser can play as it arrives.
+function iptvOutputArgs(mode, opts = {}) {
+  const scale = SCALE_MAP[config.streamQuality] || SCALE_MAP['720p'];
+  const x264 = ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency',
+    '-vf', `scale=${scale}:force_original_aspect_ratio=decrease,pad=${scale}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`];
+  const args = [];
+
+  if (opts.container === 'mp4') {
+    const plan = mode === 'transcode' ? { video: 'transcode', audio: 'transcode', ...(opts.plan && opts.plan.video === 'none' ? { video: 'none' } : {}), ...(opts.plan && opts.plan.audio === 'none' ? { audio: 'none' } : {}) }
+      : opts.plan || { video: 'transcode', audio: 'transcode' };
+    if (plan.video === 'none') args.push('-vn');
+    else if (plan.video === 'copy') args.push('-c:v', 'copy');
+    // A keyframe every 2 seconds, so the picture starts quickly
+    else args.push(...x264, '-force_key_frames', 'expr:gte(t,n_forced*2)');
+    if (plan.audio === 'none') args.push('-an');
+    // MPEG-TS carries AAC with ADTS headers; MP4 wants them stripped
+    else if (plan.audio === 'copy') args.push('-c:a', 'copy', '-bsf:a', 'aac_adtstoasc');
+    else args.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2');
+    args.push('-fflags', '+genpts', '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '1024');
+    // moov first and then one fragment per keyframe: playable while it downloads
+    args.push('-movflags', '+frag_keyframe+empty_moov+default_base_moof');
+    if (plan.video === 'none') args.push('-frag_duration', '2000000');
+    args.push('-f', 'mp4', 'pipe:1');
+    return args;
   }
+
+  if (mode === 'transcode') args.push(...x264, '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-ac', '2');
+  else args.push('-c:v', 'copy', '-c:a', 'copy');
   args.push('-fflags', '+genpts', '-avoid_negative_ts', 'make_zero', '-max_muxing_queue_size', '1024', '-f', 'mpegts', '-muxdelay', '0', '-muxpreload', '0', 'pipe:1');
-  return spawnFfmpeg(args, outputStream);
+  return args;
+}
+
+function iptvArgs(input, mode, opts = {}) {
+  return ['-hide_banner', '-nostdin', '-loglevel', 'error', ...iptvInputArgs(input), '-i', input.url, '-map', '0:v:0?', '-map', '0:a:0?', '-sn', '-dn', ...iptvOutputArgs(mode, opts)];
+}
+
+function createIptvStream(input, outputStream, mode, opts = {}) {
+  return spawnFfmpeg(iptvArgs(input, mode, opts), outputStream);
+}
+
+// What codecs a channel sends, asked once and remembered for a few hours.
+// Resolves to ffprobe's stream list, or null when it can't be found out.
+const probeCache = new Map(); // url → { at, streams }
+const PROBE_TTL_MS = 6 * 3600 * 1000;
+
+function probeIptv(input) {
+  const hit = probeCache.get(input.url);
+  if (hit && Date.now() - hit.at < PROBE_TTL_MS) return Promise.resolve(hit.streams);
+  return new Promise((resolve) => {
+    let out = '';
+    let done = false;
+    let timer = null;
+    const finish = (streams) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (streams) {
+        if (probeCache.size > 2000) probeCache.clear();
+        probeCache.set(input.url, { at: Date.now(), streams });
+      }
+      resolve(streams);
+    };
+    let proc;
+    try {
+      proc = spawn(
+        config.ffprobePath,
+        ['-v', 'error', ...iptvInputArgs(input), '-analyzeduration', '4000000', '-probesize', '4000000',
+          '-show_entries', 'stream=codec_type,codec_name,pix_fmt', '-of', 'json', '-i', input.url],
+        { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }
+      );
+    } catch {
+      finish(null);
+      return;
+    }
+    timer = setTimeout(() => {
+      try { proc.kill('SIGKILL'); } catch {}
+      finish(null);
+    }, 15000);
+    proc.stdout.on('data', (d) => { out += d; });
+    proc.on('error', () => finish(null));
+    proc.on('close', () => {
+      try {
+        const streams = JSON.parse(out).streams;
+        finish(Array.isArray(streams) && streams.length ? streams : null);
+      } catch {
+        finish(null);
+      }
+    });
+  });
 }
 
 /**
@@ -300,4 +396,4 @@ function spawnFfmpeg(args, outputStream) {
   return proc;
 }
 
-module.exports = { createStream, createLiveStream, createLocalStream, createIptvStream };
+module.exports = { createStream, createLiveStream, createLocalStream, createIptvStream, probeIptv, browserPlan, iptvArgs, iptvOutputArgs };
