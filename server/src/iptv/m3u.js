@@ -7,6 +7,13 @@
 //   #EXTVLCOPT:http-user-agent=Mozilla/5.0
 //   https://example.com/rai1/index.m3u8
 //
+// Playlists come in a few dialects, and all of these are read: attributes in
+// "double" quotes, 'single' quotes or none; #EXTGRP; request headers given as
+// #EXTVLCOPT lines, an #EXTHTTP:{json} line, #KODIPROP stream_headers, a
+// user-agent="…" attribute, or tacked onto the address after a "|"; and bare
+// lists of addresses with no #EXTINF at all. Xtream Codes providers work
+// through their playlist address (…/get.php?username=…&type=m3u_plus).
+//
 // Several entries for the same channel (same tvg-id, or the same name when
 // there is no id) become ONE channel with several stream URLs: the first is
 // the primary, the rest are failovers.
@@ -38,13 +45,35 @@ function isAllowedStreamUrl(url) {
   }
 }
 
-// key="value" pairs from an #EXTINF line (values may contain commas)
+// key="value" pairs from an #EXTINF line (values may contain commas).
+// Also key='value', and key=value up to the next space or comma.
 function parseAttributes(text) {
   const attrs = {};
-  const re = /([A-Za-z0-9_-]+)="([^"]*)"/g;
+  const re = /([A-Za-z0-9_-]+)=(?:"([^"]*)"|'([^']*)'|([^\s,"']+))/g;
   let m;
-  while ((m = re.exec(text))) attrs[m[1].toLowerCase()] = m[2].trim();
+  while ((m = re.exec(text))) attrs[m[1].toLowerCase()] = (m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4]).trim();
   return attrs;
+}
+
+const HEADER_NAMES = { 'user-agent': 'User-Agent', referer: 'Referer', referrer: 'Referer', origin: 'Origin', cookie: 'Cookie', authorization: 'Authorization' };
+
+// One request header from a playlist. Only names that make sense for a
+// stream request, and nothing that could break out of the header line.
+function setHeader(headers, name, value) {
+  const key = HEADER_NAMES[String(name || '').trim().toLowerCase()];
+  const v = String(value === undefined || value === null ? '' : value).replace(/[\r\n]/g, ' ').trim();
+  if (key && v && v.length <= 2000) headers[key] = v;
+}
+
+// "User-Agent=Foo&Referer=https://x/" (after a "|" on the address, or in #KODIPROP)
+function readHeaderPairs(headers, text) {
+  for (const part of String(text || '').split('&')) {
+    const eq = part.indexOf('=');
+    if (eq === -1) continue;
+    let value = part.slice(eq + 1);
+    try { value = decodeURIComponent(value); } catch {}
+    setHeader(headers, part.slice(0, eq), value);
+  }
 }
 
 // The display name is what follows the last comma that is outside quotes
@@ -75,12 +104,29 @@ function parseM3u(text) {
       const chno = parseInt(attrs['tvg-chno'] || attrs['channel-number'] || '', 10);
       pending = {
         name: displayName(line) || attrs['tvg-name'] || '',
-        tvgId: attrs['tvg-id'] || '',
-        logo: attrs['tvg-logo'] || '',
+        tvgId: attrs['tvg-id'] || attrs['channel-id'] || '',
+        tvgName: attrs['tvg-name'] || '',
+        logo: attrs['tvg-logo'] || attrs.logo || '',
         chno: Number.isFinite(chno) ? chno : null,
         group: attrs['group-title'] || '',
         headers: {},
       };
+      setHeader(pending.headers, 'user-agent', attrs['user-agent'] || attrs['http-user-agent']);
+      setHeader(pending.headers, 'referer', attrs['http-referrer'] || attrs['http-referer'] || attrs.referer);
+      continue;
+    }
+    if (/^#EXTHTTP:/i.test(line)) {
+      if (!pending) continue;
+      try {
+        const obj = JSON.parse(line.slice(9));
+        if (obj && typeof obj === 'object') for (const [k, v] of Object.entries(obj)) if (typeof v === 'string') setHeader(pending.headers, k, v);
+      } catch {}
+      continue;
+    }
+    if (/^#KODIPROP:/i.test(line)) {
+      if (!pending) continue;
+      const m = line.match(/^#KODIPROP:\s*inputstream\.adaptive\.(?:stream|manifest)_headers\s*=\s*(.*)$/i);
+      if (m) readHeaderPairs(pending.headers, m[1]);
       continue;
     }
     if (/^#EXTGRP:/i.test(line)) {
@@ -94,19 +140,27 @@ function parseM3u(text) {
       if (eq === -1) continue;
       const key = opt.slice(0, eq).trim().toLowerCase();
       const value = opt.slice(eq + 1).trim();
-      if (key === 'http-user-agent') pending.headers['User-Agent'] = value;
-      else if (key === 'http-referrer' || key === 'http-referer') pending.headers.Referer = value;
-      else if (key === 'http-origin') pending.headers.Origin = value;
+      if (key === 'http-user-agent') setHeader(pending.headers, 'user-agent', value);
+      else if (key === 'http-referrer' || key === 'http-referer') setHeader(pending.headers, 'referer', value);
+      else if (key === 'http-origin') setHeader(pending.headers, 'origin', value);
+      else if (key === 'http-cookie') setHeader(pending.headers, 'cookie', value);
       continue;
     }
     if (line.startsWith('#')) continue;
 
     // A URL line closes the pending entry. No #EXTINF before it = bare list.
-    const entry = pending || { name: '', tvgId: '', logo: '', chno: null, group: '', headers: {} };
+    const entry = pending || { name: '', tvgId: '', tvgName: '', logo: '', chno: null, group: '', headers: {} };
     pending = null;
-    if (!isAllowedStreamUrl(line)) continue;
-    entry.url = line;
-    if (!entry.name) entry.name = entry.tvgId || line.split('/').filter(Boolean).pop() || 'Channel';
+    // Kodi style: "https://host/stream.m3u8|User-Agent=Foo&Referer=https://host/"
+    let url = line;
+    const bar = line.indexOf('|');
+    if (bar > 0 && /^[A-Za-z-]+=/.test(line.slice(bar + 1))) {
+      url = line.slice(0, bar).trim();
+      readHeaderPairs(entry.headers, line.slice(bar + 1));
+    }
+    if (!isAllowedStreamUrl(url)) continue;
+    entry.url = url;
+    if (!entry.name) entry.name = entry.tvgId || url.split('?')[0].split('/').filter(Boolean).pop() || 'Channel';
     entries.push(entry);
   }
   return entries;
@@ -115,11 +169,19 @@ function parseM3u(text) {
 // Many playlists name their guide in the first line:
 //   #EXTM3U x-tvg-url="https://example.com/guide.xml.gz"
 function playlistGuideUrl(text) {
+  return playlistGuideUrls(text)[0] || '';
+}
+
+// …sometimes several, with commas between them
+function playlistGuideUrls(text) {
   const first = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
-  if (!/^#EXTM3U/i.test(first)) return '';
+  if (!/^#EXTM3U/i.test(first)) return [];
   const attrs = parseAttributes(first);
-  const url = String(attrs['x-tvg-url'] || attrs['url-tvg'] || attrs['tvg-url'] || '').split(',')[0].trim();
-  return /^https?:\/\//i.test(url) ? url : '';
+  return String(attrs['x-tvg-url'] || attrs['url-tvg'] || attrs['tvg-url'] || '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u))
+    .slice(0, 5);
 }
 
 function slugify(str) {
@@ -136,7 +198,7 @@ function groupChannels(entries) {
     const key = e.tvgId ? `id:${e.tvgId.toLowerCase()}` : `name:${slugify(e.name)}`;
     let ch = byKey.get(key);
     if (!ch) {
-      ch = { key, name: e.name, tvgId: e.tvgId, logo: e.logo, chno: e.chno, group: e.group, streams: [] };
+      ch = { key, name: e.name, tvgId: e.tvgId, tvgName: e.tvgName || '', logo: e.logo, chno: e.chno, group: e.group, streams: [] };
       byKey.set(key, ch);
     }
     if (!ch.logo && e.logo) ch.logo = e.logo;
@@ -210,4 +272,4 @@ function assignNumbers(channels, opts = {}) {
   return out;
 }
 
-module.exports = { parseM3u, groupChannels, assignNumbers, isAllowedStreamUrl, extraProtocols, playlistGuideUrl, slugify };
+module.exports = { parseM3u, groupChannels, assignNumbers, isAllowedStreamUrl, extraProtocols, playlistGuideUrl, playlistGuideUrls, slugify };

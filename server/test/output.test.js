@@ -20,7 +20,7 @@ const channels = [
   { id: 'ch-off', decade: '70s', category: 'Shows', channelNumber: 5, name: 'Switched off', enabled: false, settings: {}, cachedVideos: [video('ccccccccccc', 600)] },
   { id: 'ch-live-news', isLive: true, category: 'Live', channelNumber: 200, name: 'News 24/7', enabled: true, settings: {}, liveVideoId: 'ddddddddddd',
     cachedVideos: [{ id: 'ddddddddddd', title: 'News', duration: 0, isLive: true }] },
-  { id: IPTV_ID, isLive: true, isIptv: true, iptvSource: 'tv', tvgId: 'one.tv', category: 'Italia "HD"', channelNumber: 1000, name: 'Rai 1', enabled: true, settings: {},
+  { id: IPTV_ID, isLive: true, isIptv: true, iptvSource: 'tv', iptvKey: 'id:one.tv', tvgId: 'one.tv', category: 'Italia "HD"', channelNumber: 1000, name: 'Rai 1', enabled: true, settings: {},
     streamUrls: [{ url: 'https://a.example/one.m3u8' }], logoUrl: 'https://img.example/one.png',
     cachedVideos: [{ id: `iptv:${IPTV_ID}`, title: 'Rai 1', duration: 0, isLive: true }] },
   { id: 'ch-iptv-tv-two', isLive: true, isIptv: true, iptvSource: 'tv', tvgId: '', category: 'Italia', channelNumber: 1001, name: 'No guide', enabled: true, settings: {},
@@ -127,11 +127,11 @@ test('a scheduled channel has back-to-back programmes', () => {
 
 test('an IPTV channel shows its imported guide, or hourly blocks without one', () => {
   const now = EPOCH + 40 * 24 * 3600000;
-  iptv._guides.set('tv', new Map([['one.tv', [
+  iptv._guides.set('tv', { matched: new Map(), channels: [], errors: [], programmes: new Map([['id:one.tv', [
     { start: now - 1800000, stop: now + 1800000, title: 'TG1 & Meteo', desc: 'Le notizie', icon: 'https://img.example/tg1.jpg' },
     { start: now + 1800000, stop: now + 5400000, title: 'Film', desc: '', icon: '' },
     { start: now + 30 * 3600000, stop: now + 31 * 3600000, title: 'Outside the window', desc: '', icon: '' },
-  ]]]));
+  ]]]) });
   try {
     const xml = generateXMLTV(channels, now, 6);
     const rai = programmes(xml, 1000);

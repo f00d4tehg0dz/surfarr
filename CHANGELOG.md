@@ -13,6 +13,11 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
 - The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
 - **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials. Now with the Toonami Rising Sun playlist as a second source of blocks.
+- **Pick a channel's guide by hand.** Each IPTV source has a Channels list in Settings showing the guide channel every channel found and how. Search the guide and pick another, switch a channel's guide off, or leave it on automatic.
+- **Several guides per IPTV source.** `"epg"` can be a list of up to five. The first guide that has a channel wins and the rest fill the gaps.
+- **Stream profiles for IPTV.** Three built in: FFmpeg (the default), Proxy (hands MPEG-TS straight to your media server with no FFmpeg) and Transcode (always converts). Add your own with a User-Agent, Referer and other headers, picture size, bitrates, deinterlacing, a shorter or longer look at the stream, and a timeout. Set one per source or per channel.
+- More playlist dialects are read: single quoted and unquoted attributes, `#EXTHTTP`, `#KODIPROP` stream headers, `user-agent="…"` attributes, Kodi style `|User-Agent=…` on the address and `http-cookie`. The wiki says how to add Xtream Codes providers and an HDHomeRun.
+- The dashboard shows what's on an IPTV channel now, from its guide, not just the channel's name.
 - **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
 
 ### Changed
@@ -22,6 +27,11 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
 
 ### Fixed
+- **IPTV guides didn't map.** Channels only matched a guide by `tvg-id`, so playlists that leave `tvg-id` empty and key their guide by channel name (a lot of providers) got no programmes at all. Channels now also match by name, and by name without the country tag and "HD".
+- **Big IPTV guides weren't read.** Anything over 60 MB gzipped was refused, and the whole file was unpacked into memory. Guides are read as a stream now, so a national guide (60 MB packed, half a gigabyte unpacked) takes a few seconds and little memory. A guide that can't be read is shown on its source in Settings instead of only in the log.
+- **No sound on IPTV channels in the dashboard player.** When a channel's AAC sound was passed through, the MP4 the browser got had no decoder settings for it, so the picture played silent. Sound a quick look at the stream missed is no longer dropped either.
+- A viewer leaving an IPTV channel no longer fills the log with FFmpeg's "Broken pipe" and "Immediate exit requested".
+- The IPTV source list showed the path of the playlist address, which for some providers is the login. It shows the host only.
 - A playlist served gzipped is read properly.
 - IPTV stream addresses (which usually carry your provider login) were in the channel list the API hands out without an admin key. They stay on the server now.
 - The Settings page never showed the version number.

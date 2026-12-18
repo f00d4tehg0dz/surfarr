@@ -34,6 +34,22 @@ SurfArr skips videos YouTube reports as removed or private, and retries short-li
 - Run **Settings → Sync Now** and watch `docker compose logs -f`.
 - Some decade/genre combinations aren't on the air yet. See [Channels](Channels#decade-channels).
 
+### IPTV channels have no guide
+
+Open **Settings → IPTV**. The source's row says how many channels its guide covers, and shows the reason when a guide couldn't be read.
+
+- Covered for some channels but not all: open **Channels** on the source and pick the guide channel by hand for the ones that say "Not found in the guide". See [IPTV](IPTV#guide).
+- "larger than … MB": raise `IPTV_EPG_MAX_MB`.
+- Your media server still shows the old guide: refresh guide data there. Plex and Emby keep their own copy.
+
+### An IPTV channel won't play, or plays without sound
+
+- No sound in the dashboard player on an older version: update. Passed-through AAC sound was silent in the browser before this was fixed.
+- Plays in Plex but shows "No signal" in the dashboard: your provider may allow one stream at a time. Close the other player first.
+- Your provider only answers to certain players: add a [stream profile](IPTV#stream-profiles) with that player's User-Agent.
+- Jerky, combed or the wrong codec for your player: give the channel the **Transcode** profile, or one of your own with **Deinterlace** on for antenna and satellite feeds.
+- `[IPTV]` lines in `docker compose logs -f` say which address failed and why.
+
 ### Compose won't start: "network_mode and ports"
 
 Use either `network_mode: host` or a `ports:` list, not both.

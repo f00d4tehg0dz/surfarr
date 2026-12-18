@@ -2,18 +2,23 @@
 // the form into a source config and back, and working out which channels
 // are ticked.
 
-export const EMPTY_FORM = { name: '', iptv: '', epg: '', numbering: 'start', channelNumberStart: '', numberOffset: '', group: '' };
+// epg: one guide address per line (a source can have several)
+export const EMPTY_FORM = { name: '', iptv: '', epg: '', numbering: 'start', channelNumberStart: '', numberOffset: '', group: '', profile: '' };
+
+const lines = (text) => String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
 export function formToConfig(form, fallbackStart) {
   const cfg = {};
   if (form.name.trim()) cfg.name = form.name.trim();
   cfg.iptv = form.iptv.trim();
-  if (form.epg.trim()) cfg.epg = form.epg.trim();
+  const epgs = lines(form.epg);
+  if (epgs.length) cfg.epg = epgs.length === 1 ? epgs[0] : epgs;
   const start = String(form.channelNumberStart).trim() || String(fallbackStart || '');
   if (start) cfg.channelNumberStart = start;
   if (form.numbering === 'keep') cfg.keepNumbers = true;
   if (form.numbering === 'offset') cfg.numberOffset = String(form.numberOffset).trim() || '0';
   if (form.group.trim()) cfg.group = form.group.trim();
+  if (form.profile && form.profile !== 'ffmpeg') cfg.profile = form.profile;
   return cfg;
 }
 
@@ -21,11 +26,12 @@ export function configToForm(cfg) {
   return {
     name: cfg.name || '',
     iptv: cfg.iptv || cfg.m3u || '',
-    epg: cfg.epg || '',
+    epg: [].concat(cfg.epg || []).join('\n'),
     numbering: cfg.keepNumbers ? 'keep' : cfg.numberOffset !== undefined ? 'offset' : 'start',
     channelNumberStart: cfg.channelNumberStart ?? '',
     numberOffset: cfg.numberOffset ?? '',
     group: cfg.group || '',
+    profile: cfg.profile || '',
   };
 }
 
@@ -59,7 +65,112 @@ export function buildSaveConfig({ mode, form, preview, selected, editing, nextSt
   const base = mode === 'json' ? { ...preview.config } : formToConfig(form, nextStart);
   if (!base.name) base.name = preview.config.name;
   if (mode !== 'json' && editing && !editing.enabled) base.enabled = false; // editing does not switch it back on
+  // The form has no fields for these: guide channels picked by hand and
+  // per-channel profiles (the Channels list sets them) survive an edit.
+  if (mode !== 'json' && editing) {
+    if (editing.config.epgMap) base.epgMap = editing.config.epgMap;
+    if (editing.config.profiles) base.profiles = editing.config.profiles;
+  }
   delete base.include;
   const whole = !preview.truncated && selected.size === preview.total;
   return whole ? base : { ...base, include: [...selected] };
 }
+
+// ---------------------------------------------------------------------------
+// A source's channel list: guide picked by hand, profile per channel
+// ---------------------------------------------------------------------------
+
+// What to look for in the guide for a channel: its name without the country
+// tag and "HD" that playlists like to add ("USA  FOX NEWS HD" → "FOX NEWS").
+export function searchHint(name) {
+  return String(name || '')
+    .replace(/^[[(](?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)[\])]\s*[-:|]?\s*/i, '')
+    .replace(/^(?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)(?:\s*[-:|]\s*|\s{2,})/i, '')
+    .replace(/\b(?:uhd|fhd|hd|sd|4k|8k|hevc|h\.?26[45]|1080[pi]?|720p?|480[pi]?)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The source config with the edits made in the channel list folded in.
+ * edits.guide:   { [key]: guide id | '' (no guide) | null (back to automatic) }
+ * edits.profile: { [key]: profile id | '' (the source's own) }
+ */
+export function applyChannelEdits(config, edits) {
+  const epgMap = { ...(config.epgMap || {}) };
+  for (const [key, value] of Object.entries(edits.guide || {})) {
+    if (value === null) delete epgMap[key];
+    else epgMap[key] = value;
+  }
+  const profiles = { ...(config.profiles || {}) };
+  for (const [key, value] of Object.entries(edits.profile || {})) {
+    if (!value) delete profiles[key];
+    else profiles[key] = value;
+  }
+  const next = { ...config };
+  delete next.epgMap;
+  delete next.profiles;
+  if (Object.keys(epgMap).length) next.epgMap = epgMap;
+  if (Object.keys(profiles).length) next.profiles = profiles;
+  return next;
+}
+
+export function filterSourceChannels(channels, search, only) {
+  const q = String(search || '').trim().toLowerCase();
+  return channels.filter(
+    (c) => (only !== 'missing' || !c.guide) && (!q || c.name.toLowerCase().includes(q) || String(c.channelNumber).includes(q) || (c.guide?.name || '').toLowerCase().includes(q))
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Stream profiles
+// ---------------------------------------------------------------------------
+
+export const EMPTY_PROFILE = {
+  name: '', mode: 'ffmpeg', userAgent: '', referer: '', headers: '', resolution: '', videoBitrate: '', audioBitrate: '',
+  deinterlace: false, reconnect: true, timeoutSeconds: '', analyze: '',
+};
+
+// "Origin: https://example.com" per line ↔ { Origin: 'https://example.com' }
+export function textToHeaders(text) {
+  const out = {};
+  for (const line of lines(text)) {
+    const at = line.indexOf(':');
+    if (at <= 0) throw new Error(`"${line}" is not a header. Write it as Name: value`);
+    out[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  return out;
+}
+
+export function headersToText(headers) {
+  return Object.entries(headers || {}).map(([k, v]) => `${k}: ${v}`).join('\n');
+}
+
+export function profileToForm(p) {
+  return {
+    ...EMPTY_PROFILE,
+    name: p.name || '', mode: p.mode || 'ffmpeg', userAgent: p.userAgent || '', referer: p.referer || '', headers: headersToText(p.headers),
+    resolution: p.resolution || '', videoBitrate: p.videoBitrate ?? '', audioBitrate: p.audioBitrate ?? '',
+    deinterlace: !!p.deinterlace, reconnect: p.reconnect !== false, timeoutSeconds: p.timeoutSeconds ?? '', analyze: p.analyze || '',
+  };
+}
+
+// Throws (with a message for the form) when the headers can't be read
+export function formToProfile(form) {
+  const p = { name: form.name.trim(), mode: form.mode };
+  if (form.userAgent.trim()) p.userAgent = form.userAgent.trim();
+  if (form.referer.trim()) p.referer = form.referer.trim();
+  const headers = textToHeaders(form.headers);
+  if (Object.keys(headers).length) p.headers = headers;
+  if (form.resolution) p.resolution = form.resolution;
+  if (String(form.videoBitrate).trim()) p.videoBitrate = String(form.videoBitrate).trim();
+  if (String(form.audioBitrate).trim()) p.audioBitrate = String(form.audioBitrate).trim();
+  if (form.deinterlace) p.deinterlace = true;
+  if (!form.reconnect) p.reconnect = false;
+  if (String(form.timeoutSeconds).trim()) p.timeoutSeconds = String(form.timeoutSeconds).trim();
+  if (form.analyze) p.analyze = form.analyze;
+  return p;
+}
+
+const HOW = { manual: 'picked by you', id: 'matched by tvg-id', name: 'matched by name', similar: 'matched by a similar name' };
+export const howText = (how) => HOW[how] || '';
