@@ -8,8 +8,7 @@ export default function VideoPlayer({ channelId }) {
   const prevVideoRef = useRef(null);
 
   // Find the now-playing entry for this channel
-  const entry = nowPlayingList?.find((ch) => ch.id === channelId);
-  const nowPlaying = entry?.nowPlaying;
+  const nowPlaying = nowPlayingList?.find((ch) => ch.id === channelId)?.nowPlaying;
 
   useEffect(() => {
     if (!nowPlaying?.videoId) {
@@ -38,11 +37,7 @@ export default function VideoPlayer({ channelId }) {
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 scanlines">
           <div className="font-mono text-sm font-bold tracking-[0.3em] text-m3-primary animate-on-air">NO SIGNAL</div>
           <div className="text-m3-muted text-xs">
-            {!nowPlayingList
-              ? 'Loading...'
-              : entry?.isIptv
-                ? 'IPTV channels play in Plex, Jellyfin, Emby or any IPTV player, not in the browser'
-                : 'No video data for this channel'}
+            {nowPlayingList ? 'No video data for this channel' : 'Loading...'}
           </div>
         </div>
       )}

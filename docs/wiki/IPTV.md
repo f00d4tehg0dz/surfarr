@@ -102,7 +102,8 @@ Switch a single channel off in the dashboard like any other channel. It stays of
 ## Limits
 
 - `IPTV_MAX_CHANNELS` (default 500) channels are taken from each playlist. Media servers get slow with thousands of channels, so pick the ones you watch (the dashboard lists up to 5,000 channels of a playlist to choose from).
-- IPTV channels play through the tuner and the M3U (Plex, Jellyfin, Emby, IPTV players). They don't play in the dashboard's browser player.
+- IPTV channels play through the tuner and the M3U (Plex, Jellyfin, Emby, IPTV players) and in the dashboard's own player. For the dashboard SurfArr hands the channel to the browser as MP4: H.264 video and AAC sound are passed through untouched, anything else (MPEG-2, HEVC, AC-3…) is converted on the fly, which costs some CPU while you watch. Expect a few seconds of "Tuning" before the picture. Safari may refuse these streams; Chrome, Edge and Firefox play them.
+- Watching in the dashboard uses a tuner and a connection to your provider like any other viewer. If your provider allows one stream at a time, close the dashboard player before tuning in from Plex.
 - Each viewer of an IPTV channel is a separate connection to the source. If your provider limits connections, set `TUNER_COUNT` to match.
 - Reordering and regrouping channels from the dashboard isn't there yet. Use `channelNumberStart`, `numberOffset` and `group` in the source file.
 

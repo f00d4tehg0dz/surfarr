@@ -66,7 +66,7 @@ router.get('/nowplaying', (req, res) => {
           isIptv: ch.isIptv || false,
           logoUrl: ch.logoUrl || '',
           nowPlaying: ch.isIptv
-            ? { videoId: null, title: ch.name, seekSeconds: 0, duration: 0, isLive: true }
+            ? { videoId: `iptv:${ch.id}`, title: ch.name, seekSeconds: 0, duration: 0, isLive: true } // the dashboard plays it from /stream/<id>?format=mp4
             : ch.liveVideoId
             ? { videoId: ch.liveVideoId, title: (ch.cachedVideos[0] && ch.cachedVideos[0].title) || ch.name, seekSeconds: 0, duration: 0, isLive: true }
             : null,
