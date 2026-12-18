@@ -84,8 +84,10 @@ export function buildSaveConfig({ mode, form, preview, selected, editing, nextSt
 // tag and "HD" that playlists like to add ("USA  FOX NEWS HD" → "FOX NEWS").
 export function searchHint(name) {
   return String(name || '')
-    .replace(/^[[(](?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)[\])]\s*[-:|]?\s*/i, '')
-    .replace(/^(?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)(?:\s*[-:|]\s*|\s{2,})/i, '')
+    // (The separators are spelled out one by one: written as a bracket set
+    // with a colon in it, Tailwind reads it as a CSS class and the build breaks.)
+    .replace(/^[[(](?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)[\])]\s*(?:-|:|\|)?\s*/i, '')
+    .replace(/^(?:usa?|uk|gb|ca|can|au|aus|de|fr|it|es|nl|mx|br|in|ie|nz)(?:\s*(?:-|:|\|)\s*|\s{2,})/i, '')
     .replace(/\b(?:uhd|fhd|hd|sd|4k|8k|hevc|h\.?26[45]|1080[pi]?|720p?|480[pi]?)\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
