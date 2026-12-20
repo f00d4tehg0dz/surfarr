@@ -55,6 +55,7 @@ function createApp(opts = {}) {
   app.use('/api/reports', require('./reports/reportRoute'));
   app.use('/api/debug', debugLimiter, require('./routes/debugRoute'));
   app.use('/api/plugins', require('./routes/pluginRepoRoute'));
+  app.use('/api/mychannels', require('./routes/myChannelsRoute'));
   app.use('/api/iptv', require('./routes/iptvRoute'));
 
   // Status endpoint

@@ -8,7 +8,11 @@ Open **Plugins** in the dashboard, search, and click **Install**. The channel sh
 
 ## Making your own
 
-You need two files in your `plugins/` folder (or in `plugin-repo/` if you're submitting one).
+**The quick way:** open **Settings → My channels** in the dashboard. Name the channel, give it a number (95 or higher, leave it empty for the next free one), say what's on it, and paste your links one per line: YouTube playlists or single videos, and archive.org items, collections or searches. Put a show name in front of a link if you like (`Doug - https://...`). Save, and the channel joins your lineup and starts fetching its videos. You can edit or remove it from the same place.
+
+A channel made there is an ordinary plugin: SurfArr writes a `my-<name>.json` and a `my-<name>.yaml` into your plugins folder, so you can open them later and add anything described below, like commercial breaks.
+
+**By hand:** you need two files in your `plugins/` folder (or in `plugin-repo/` if you're submitting one).
 
 ### 1. The playlist file: `my-channel.yaml`
 
