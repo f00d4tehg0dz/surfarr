@@ -173,8 +173,12 @@ function save(pluginsDir, channel, base) {
 // Removes a dashboard-made channel's two files. false: there is no such channel.
 function remove(pluginsDir, base) {
   if (!validBase(base) || !list(pluginsDir).some((c) => c.id === base)) return false;
+  const rootDir = path.resolve(pluginsDir);
   for (const ext of ['.json', '.yaml']) {
-    try { fs.unlinkSync(path.join(pluginsDir, `${base}${ext}`)); } catch { /* already gone */ }
+    const targetPath = path.resolve(rootDir, `${base}${ext}`);
+    const rel = path.relative(rootDir, targetPath);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    try { fs.unlinkSync(targetPath); } catch { /* already gone */ }
   }
   return true;
 }
