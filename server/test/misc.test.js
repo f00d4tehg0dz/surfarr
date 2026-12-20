@@ -219,3 +219,13 @@ test('the version number is a plain x.y.z, the same for the server and the dashb
   assert.match(server, /^\d+\.\d+\.\d+$/);
   assert.equal(read('client/package.json'), server);
 });
+
+test('a file name can never lead out of its folder', () => {
+  const { inside } = require('../src/pathInside');
+  const root = path.resolve('/srv/plugins');
+  assert.equal(inside('/srv/plugins', 'my-x.json'), path.join(root, 'my-x.json'));
+  assert.equal(inside('/srv/plugins/', 'sub/list.yaml'), path.join(root, 'sub', 'list.yaml'));
+  for (const name of ['../x.json', '..', '.', '', 'a/../../x', '/etc/passwd', path.resolve('/etc/passwd'), '../plugins-other/x.json']) {
+    assert.equal(inside('/srv/plugins', name), null, JSON.stringify(name));
+  }
+});

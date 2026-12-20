@@ -5,6 +5,11 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 ## [Unreleased]
 
 ### Added
+- **Check links before you save a channel.** My channels has a Check links button: it reads each link and says how many videos it has and how many fit the kind of channel you picked, so an empty or wrong playlist shows up before the channel is made.
+- **Commercial breaks from the My channels form.** Paste links for commercials and for bumpers and the channel plays them between episodes. Before this it meant editing the channel's `.json` by hand. Things added to the file by hand are kept when the channel is saved from the dashboard again.
+- **YouTube channel pages as a source.** A My channels link can be `youtube.com/@name` (or a `/channel/`, `/c/` or `/user/` address): everything that channel has uploaded.
+- **Backup and restore.** Settings has a Backup box: download one file with your settings, which channels are on, My channels, plugins, IPTV sources and stream profiles, and restore it on another machine or after a rebuild. It keeps the tuner's id so your TV apps see the same tuner. The file contains your IPTV addresses, keep it private.
+- **`/device.xml`.** The tuner now serves a UPnP device description, like a real HDHomeRun.
 - **Make your own channel in the dashboard.** Settings has a new My channels tab: name a channel, give it a number, say what's on it and paste YouTube playlists, single videos or archive.org links, one per line. It joins the lineup and starts fetching its videos, and you can edit or remove it there. Before this a custom channel meant writing a `.json` and a `.yaml` in the plugins folder by hand. What it makes is still an ordinary plugin, so those files can be edited later.
 - **IPTV channels.** Put a small `.json` with an M3U playlist address in your plugins folder and its channels join the lineup, the M3U and the guide next to the SurfArr ones. Reads `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno` and `group-title`, takes HLS and MPEG-TS streams, and can import an XMLTV guide for them. List a channel more than once and the extra addresses are failovers. Each playlist gets its own number range and a channel keeps its number between refreshes. Playlists are read again every 6 hours. See the new IPTV wiki page (#14).
 - **IPTV channels play in the dashboard.** The player, the guide preview and TV mode showed "No signal" for IPTV channels, they only worked in Plex, Jellyfin, Emby and IPTV apps. The server now hands the channel to the browser as MP4 (`/stream/<id>?format=mp4`), passing H.264/AAC through and converting anything else.
@@ -23,6 +28,7 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
 
 ### Changed
+- Network discovery (SSDP) points at `/device.xml` now, not `/discover.json`. Anything that follows the announcement expects the XML description there.
 - CI only logs in to Docker Hub and pushes images where the Docker Hub secrets exist, so a fork or a copy without them tests and builds instead of failing at the login step.
 - Self-hosted API: `import-live.js` switches off a live channel when its line is taken out of `live-channels.yaml`. Before, the channel stayed on the air until you removed it from the database by hand.
 - The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.

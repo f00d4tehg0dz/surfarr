@@ -57,6 +57,14 @@ test('the tuner endpoints answer at the root, for media servers', async () => {
   assert.equal(d.data.TunerCount, 3);
   assert.match(d.data.LineupURL, /\/lineup\.json$/);
   assert.equal(d.data.LineupURL, `${d.data.BaseURL}/lineup.json`);
+  // The device description the discovery broadcast points at
+  const x = await fetch(`${base}/device.xml`);
+  assert.equal(x.status, 200);
+  assert.match(x.headers.get('content-type'), /xml/);
+  const body = await x.text();
+  assert.match(body, /<friendlyName>Den TV<\/friendlyName>/);
+  assert.ok(body.includes(`<URLBase>${d.data.BaseURL}</URLBase>`));
+  assert.ok(body.includes(`<UDN>uuid:${d.data.DeviceID}</UDN>`));
 
   const lineup = await json('/lineup.json');
   assert.equal(lineup.status, 200);

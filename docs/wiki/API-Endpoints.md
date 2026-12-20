@@ -7,6 +7,7 @@ All of these are served on `http://<your-ip>:8888`.
 | Endpoint | What it is |
 |---|---|
 | `/discover.json` | HDHomeRun device identity |
+| `/device.xml` | The same identity as a UPnP device description. Network discovery (SSDP) points here |
 | `/lineup.json` | Channel lineup (JSON, HDHomeRun format) |
 | `/lineup.m3u` or `/playlist.m3u` | Channel lineup as an M3U playlist |
 | `/epg.xml` | XMLTV guide for the next 24 hours, with channel logos and programme pictures |

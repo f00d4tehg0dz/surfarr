@@ -8,9 +8,13 @@ Open **Plugins** in the dashboard, search, and click **Install**. The channel sh
 
 ## Making your own
 
-**The quick way:** open **Settings → My channels** in the dashboard. Name the channel, give it a number (95 or higher, leave it empty for the next free one), say what's on it, and paste your links one per line: YouTube playlists or single videos, and archive.org items, collections or searches. Put a show name in front of a link if you like (`Doug - https://...`). Save, and the channel joins your lineup and starts fetching its videos. You can edit or remove it from the same place.
+**The quick way:** open **Settings → My channels** in the dashboard. Name the channel, give it a number (95 or higher, leave it empty for the next free one), say what's on it, and paste your links one per line: YouTube playlists, channel pages (`youtube.com/@name`, everything the channel has uploaded) or single videos, and archive.org items, collections or searches. Put a show name in front of a link if you like (`Doug - https://...`). Save, and the channel joins your lineup and starts fetching its videos. You can edit or remove it from the same place.
 
-A channel made there is an ordinary plugin: SurfArr writes a `my-<name>.json` and a `my-<name>.yaml` into your plugins folder, so you can open them later and add anything described below, like commercial breaks.
+**Check links** reads the links before you save and tells you how many videos each one has, and how many of them fit the kind of channel you picked. A playlist of two minute clips on a Shows channel would come up empty, and this is where you find out.
+
+**Commercial breaks (optional)** takes links for commercials and for bumpers, and plays a bumper, a few commercials and a bumper between episodes. Leave both boxes empty for no breaks.
+
+A channel made there is an ordinary plugin: SurfArr writes a `my-<name>.json` and a `my-<name>.yaml` into your plugins folder, so you can open them later and add anything described below. What you add by hand is kept when you save the channel from the dashboard again.
 
 **By hand:** you need two files in your `plugins/` folder (or in `plugin-repo/` if you're submitting one).
 

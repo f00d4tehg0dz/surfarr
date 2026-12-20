@@ -29,3 +29,11 @@ export function useSaveMyChannel() {
 export function useDeleteMyChannel() {
   return useChange((id) => retroApi.delete(`/mychannels/${encodeURIComponent(id)}`).then((r) => r.data));
 }
+
+// Reads the links at YouTube / the Internet Archive without saving anything.
+// Slow by nature: every link is a playlist to list.
+export function useCheckMyChannel() {
+  return useMutation({
+    mutationFn: (body) => retroApi.post('/mychannels/check', body, { timeout: 300_000 }).then((r) => r.data),
+  });
+}

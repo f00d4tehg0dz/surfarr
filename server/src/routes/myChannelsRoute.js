@@ -6,6 +6,7 @@
 //   GET    /api/mychannels        the channels made here, and what the form needs
 //   POST   /api/mychannels        add one, or change one when the body has its "id"
 //   DELETE /api/mychannels/:id    remove one
+//   POST   /api/mychannels/check  what pasted links hold, before saving anything
 
 const express = require('express');
 const { pluginWriteLimiter } = require('../middleware/rateLimits');
@@ -37,7 +38,7 @@ function describe(db) {
     channels,
     categories: my.categories(),
     nextNumber: my.nextNumber((db.data.channels || []).map((ch) => ch.channelNumber)),
-    limits: { sources: my.MAX_SOURCES, name: my.MAX_NAME, minNumber: my.MIN_NUMBER, maxNumber: my.MAX_NUMBER },
+    limits: { sources: my.MAX_SOURCES, breakSources: my.MAX_BREAK_SOURCES, check: my.MAX_CHECK, name: my.MAX_NAME, minNumber: my.MIN_NUMBER, maxNumber: my.MAX_NUMBER },
   };
 }
 
@@ -81,6 +82,41 @@ router.post('/', pluginWriteLimiter, async (req, res) => {
   } catch (err) {
     console.error('[MyChannels] Save error:', err.message);
     res.status(500).json({ error: 'Could not save the channel' });
+  }
+});
+
+// Reads the links at YouTube / the Internet Archive and says what is in them.
+// Nothing is saved. Slow by nature: each link is a playlist to list.
+router.post('/check', pluginWriteLimiter, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const groups = { sources: body.sources, commercials: body.commercials, bumpers: body.bumpers };
+    const given = Object.values(groups).reduce((n, g) => n + (Array.isArray(g) ? g.length : 0), 0);
+    if (!given) return res.status(400).json({ error: 'Paste at least one link to check' });
+    if (given > my.MAX_CHECK) return res.status(400).json({ error: `Check up to ${my.MAX_CHECK} links at a time` });
+    let category = null;
+    if (body.category) {
+      category = my.categories().find((c) => c.toLowerCase() === String(body.category).toLowerCase()) || null;
+      if (!category) return res.status(400).json({ error: 'Unknown channel type' });
+    }
+    const ytdlp = require('../streaming/ytdlp');
+    const archive = require('../content/archive');
+    const contentFilter = require('../content/contentFilter');
+    const deps = {
+      list: (url, showName) => (archive.isArchiveUrl(url) ? archive.listArchive(url, showName, contentFilter) : ytdlp.listPlaylist(url)),
+      filter: (videos, opts) => contentFilter.filterVideos(videos, opts),
+    };
+    const out = {};
+    for (const [key, type] of [['sources', category], ['commercials', 'Commercials'], ['bumpers', 'Bumpers']]) {
+      if (!Array.isArray(groups[key]) || !groups[key].length) continue;
+      const read = my.readLinks(groups[key], 'Link', my.MAX_CHECK, 'A check');
+      if (read.error) return res.status(400).json({ error: read.error });
+      out[key] = await my.checkLinks(read.list, type, deps);
+    }
+    res.json({ ok: true, category: category || 'Shows', ...out });
+  } catch (err) {
+    console.error('[MyChannels] Check error:', err.message);
+    res.status(500).json({ error: 'Could not check the links' });
   }
 });
 
