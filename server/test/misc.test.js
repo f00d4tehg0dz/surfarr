@@ -229,3 +229,18 @@ test('a file name can never lead out of its folder', () => {
     assert.equal(inside('/srv/plugins', name), null, JSON.stringify(name));
   }
 });
+
+// The release page's description is cut out of CHANGELOG.md by version. With
+// everything left under "Unreleased", releases went out saying nothing.
+test('the changelog has a section for the version being released', (t) => {
+  const file = path.join(__dirname, '..', '..', 'CHANGELOG.md');
+  if (!fs.existsSync(file)) return t.skip('no changelog in this repo');
+  const { version } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  const at = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+  assert.notEqual(at, -1, `CHANGELOG.md has no "## [${version}]" section: move what is under Unreleased into one before tagging`);
+  const end = lines.findIndex((l, i) => i > at && l.startsWith('## ['));
+  const items = lines.slice(at + 1, end === -1 ? undefined : end).filter((l) => l.startsWith('- '));
+  assert.ok(items.length > 0, `the ${version} section is empty`);
+  return undefined;
+});

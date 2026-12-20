@@ -4,36 +4,33 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+## [2.1.16] - 2026-12-20
+
 ### Added
 - **Check links before you save a channel.** My channels has a Check links button: it reads each link and says how many videos it has and how many fit the kind of channel you picked, so an empty or wrong playlist shows up before the channel is made.
 - **Commercial breaks from the My channels form.** Paste links for commercials and for bumpers and the channel plays them between episodes. Before this it meant editing the channel's `.json` by hand. Things added to the file by hand are kept when the channel is saved from the dashboard again.
 - **YouTube channel pages as a source.** A My channels link can be `youtube.com/@name` (or a `/channel/`, `/c/` or `/user/` address): everything that channel has uploaded.
 - **Backup and restore.** Settings has a Backup box: download one file with your settings, which channels are on, My channels, plugins, IPTV sources and stream profiles, and restore it on another machine or after a rebuild. It keeps the tuner's id so your TV apps see the same tuner. The file contains your IPTV addresses, keep it private.
 - **`/device.xml`.** The tuner now serves a UPnP device description, like a real HDHomeRun.
-- **Make your own channel in the dashboard.** Settings has a new My channels tab: name a channel, give it a number, say what's on it and paste YouTube playlists, single videos or archive.org links, one per line. It joins the lineup and starts fetching its videos, and you can edit or remove it there. Before this a custom channel meant writing a `.json` and a `.yaml` in the plugins folder by hand. What it makes is still an ordinary plugin, so those files can be edited later.
-- **IPTV channels.** Put a small `.json` with an M3U playlist address in your plugins folder and its channels join the lineup, the M3U and the guide next to the SurfArr ones. Reads `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno` and `group-title`, takes HLS and MPEG-TS streams, and can import an XMLTV guide for them. List a channel more than once and the extra addresses are failovers. Each playlist gets its own number range and a channel keeps its number between refreshes. Playlists are read again every 6 hours. See the new IPTV wiki page (#14).
-- **IPTV channels play in the dashboard.** The player, the guide preview and TV mode showed "No signal" for IPTV channels, they only worked in Plex, Jellyfin, Emby and IPTV apps. The server now hands the channel to the browser as MP4 (`/stream/<id>?format=mp4`), passing H.264/AAC through and converting anything else.
-- **IPTV tab in Settings.** Add IPTV from the dashboard: paste an M3U address (and a guide address, or use the one the playlist names), load the channels, search or filter by group, tick the ones you want and add them to your lineup. Sources can be refreshed, edited, switched off and removed there, and there's a JSON box if you'd rather paste a config. A source file can now list `"include"` to keep only some channels of a playlist.
-- **Commercials and bumpers from playlists.** A plugin can name YAML lists for its commercials and for its bumpers (`"commercials": [...]`, `"bumpers": [...]`), YouTube or archive.org, and a break plays bumper, commercials, bumper between episodes. `COMMERCIALS_YAML` and `BUMPERS_YAML` do the same for every channel with commercial breaks on. Your own clips folder still works and is the fallback (#13).
-- Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build. They now cover every module: the whole web app and its admin guard, settings, reports and cleanup, the plugin repository (and every line of the lists that ship in it), tuner discovery, finding yt-dlp and FFmpeg, the lineup-from-API logic, every public API route over a stand-in database, the rate limits, the nightly maintenance sweep and the import helpers.
-- Unit tests for the dashboard's logic (`npm test` in `client/`), and a check that catches source text Tailwind would turn into broken CSS before it breaks the image build.
-- **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
-- The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
-- **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials. Now with the Toonami Rising Sun playlist as a second source of blocks.
-- **Pick a channel's guide by hand.** Each IPTV source has a Channels list in Settings showing the guide channel every channel found and how. Search the guide and pick another, switch a channel's guide off, or leave it on automatic.
-- **Several guides per IPTV source.** `"epg"` can be a list of up to five. The first guide that has a channel wins and the rest fill the gaps.
-- **Stream profiles for IPTV.** Three built in: FFmpeg (the default), Proxy (hands MPEG-TS straight to your media server with no FFmpeg) and Transcode (always converts). Add your own with a User-Agent, Referer and other headers, picture size, bitrates, deinterlacing, a shorter or longer look at the stream, and a timeout. Set one per source or per channel.
-- More playlist dialects are read: single quoted and unquoted attributes, `#EXTHTTP`, `#KODIPROP` stream headers, `user-agent="…"` attributes, Kodi style `|User-Agent=…` on the address and `http-cookie`. The wiki says how to add Xtream Codes providers and an HDHomeRun.
-- The dashboard shows what's on an IPTV channel now, from its guide, not just the channel's name.
-- **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
 
 ### Changed
 - Network discovery (SSDP) points at `/device.xml` now, not `/discover.json`. Anything that follows the announcement expects the XML description there.
+
+## [2.1.15] - 2026-12-20
+
+### Added
+- **Make your own channel in the dashboard.** Settings has a new My channels tab: name a channel, give it a number, say what's on it and paste YouTube playlists, single videos or archive.org links, one per line. It joins the lineup and starts fetching its videos, and you can edit or remove it there. Before this a custom channel meant writing a `.json` and a `.yaml` in the plugins folder by hand. What it makes is still an ordinary plugin, so those files can be edited later.
+
+## [2.1.14] - 2026-12-20
+
+A review of the whole project: bugs fixed across the server and the API, and tests for every part of it.
+
+### Added
+- Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build. They now cover every module: the whole web app and its admin guard, settings, reports and cleanup, the plugin repository (and every line of the lists that ship in it), tuner discovery, finding yt-dlp and FFmpeg, the lineup-from-API logic, every public API route over a stand-in database, the rate limits, the nightly maintenance sweep and the import helpers.
+- Unit tests for the dashboard's logic (`npm test` in `client/`), and a check that catches source text Tailwind would turn into broken CSS before it breaks the image build.
+
+### Changed
 - CI only logs in to Docker Hub and pushes images where the Docker Hub secrets exist, so a fork or a copy without them tests and builds instead of failing at the login step.
-- Self-hosted API: `import-live.js` switches off a live channel when its line is taken out of `live-channels.yaml`. Before, the channel stayed on the air until you removed it from the database by hand.
-- The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.
-- Working out what's playing no longer looks up a module on every request. On a slow or network disk that was most of the cost of a dashboard refresh.
-- Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
 
 ### Fixed
 - **API: anyone could take videos off the air.** `PATCH /videos/<id>/dead` marked a video dead on the caller's word, for good, and it is open to the internet. A report is now only a hint: the API checks the video at YouTube or the Internet Archive and only marks it dead when it is really gone. Plugin-channel videos can be reported too.
@@ -51,6 +48,33 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - `GET /videos/channel/<id>/slim` on the API returned more than the id and duration.
 - **API: the nightly check gave up as soon as YouTube pushed back.** When YouTube started refusing requests only one of the workers paused, the others ran on into the same wall and the sweep stopped within seconds. Now they all wait out the pause, then carry on.
 - **API: the nightly check drifted later every day** by however long the run took. It aims at `MAINTENANCE_HOUR` again after each run.
+
+## [2.1.13] - 2026-12-18
+
+Everything released from 2.1.3 to 2.1.13.
+
+### Added
+- **IPTV channels.** Put a small `.json` with an M3U playlist address in your plugins folder and its channels join the lineup, the M3U and the guide next to the SurfArr ones. Reads `tvg-id`, `tvg-name`, `tvg-logo`, `tvg-chno` and `group-title`, takes HLS and MPEG-TS streams, and can import an XMLTV guide for them. List a channel more than once and the extra addresses are failovers. Each playlist gets its own number range and a channel keeps its number between refreshes. Playlists are read again every 6 hours. See the new IPTV wiki page (#14).
+- **IPTV channels play in the dashboard.** The player, the guide preview and TV mode showed "No signal" for IPTV channels, they only worked in Plex, Jellyfin, Emby and IPTV apps. The server now hands the channel to the browser as MP4 (`/stream/<id>?format=mp4`), passing H.264/AAC through and converting anything else.
+- **IPTV tab in Settings.** Add IPTV from the dashboard: paste an M3U address (and a guide address, or use the one the playlist names), load the channels, search or filter by group, tick the ones you want and add them to your lineup. Sources can be refreshed, edited, switched off and removed there, and there's a JSON box if you'd rather paste a config. A source file can now list `"include"` to keep only some channels of a playlist.
+- **Commercials and bumpers from playlists.** A plugin can name YAML lists for its commercials and for its bumpers (`"commercials": [...]`, `"bumpers": [...]`), YouTube or archive.org, and a break plays bumper, commercials, bumper between episodes. `COMMERCIALS_YAML` and `BUMPERS_YAML` do the same for every channel with commercial breaks on. Your own clips folder still works and is the fallback (#13).
+- **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
+- The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
+- **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials. Now with the Toonami Rising Sun playlist as a second source of blocks.
+- **Pick a channel's guide by hand.** Each IPTV source has a Channels list in Settings showing the guide channel every channel found and how. Search the guide and pick another, switch a channel's guide off, or leave it on automatic.
+- **Several guides per IPTV source.** `"epg"` can be a list of up to five. The first guide that has a channel wins and the rest fill the gaps.
+- **Stream profiles for IPTV.** Three built in: FFmpeg (the default), Proxy (hands MPEG-TS straight to your media server with no FFmpeg) and Transcode (always converts). Add your own with a User-Agent, Referer and other headers, picture size, bitrates, deinterlacing, a shorter or longer look at the stream, and a timeout. Set one per source or per channel.
+- More playlist dialects are read: single quoted and unquoted attributes, `#EXTHTTP`, `#KODIPROP` stream headers, `user-agent="…"` attributes, Kodi style `|User-Agent=…` on the address and `http-cookie`. The wiki says how to add Xtream Codes providers and an HDHomeRun.
+- The dashboard shows what's on an IPTV channel now, from its guide, not just the channel's name.
+- **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
+
+### Changed
+- Self-hosted API: `import-live.js` switches off a live channel when its line is taken out of `live-channels.yaml`. Before, the channel stayed on the air until you removed it from the database by hand.
+- The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.
+- Working out what's playing no longer looks up a module on every request. On a slow or network disk that was most of the cost of a dashboard refresh.
+- Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
+
+### Fixed
 - **IPTV guides didn't map.** Channels only matched a guide by `tvg-id`, so playlists that leave `tvg-id` empty and key their guide by channel name (a lot of providers) got no programmes at all. Channels now also match by name, and by name without the country tag and "HD".
 - **Big IPTV guides weren't read.** Anything over 60 MB gzipped was refused, and the whole file was unpacked into memory. Guides are read as a stream now, so a national guide (60 MB packed, half a gigabyte unpacked) takes a few seconds and little memory. A guide that can't be read is shown on its source in Settings instead of only in the log.
 - **No sound on IPTV channels in the dashboard player.** When a channel's AAC sound was passed through, the MP4 the browser got had no decoder settings for it, so the picture played silent. Sound a quick look at the stream missed is no longer dropped either.
