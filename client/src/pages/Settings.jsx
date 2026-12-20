@@ -5,6 +5,7 @@ import LoadingSpinner from '../components/shared/LoadingSpinner';
 import { useStatus } from '../hooks/useSettings';
 import { getAdminKey, setAdminKey } from '../api/retroApi';
 import IptvPanel from '../components/settings/IptvPanel';
+import MyChannelsPanel from '../components/settings/MyChannelsPanel';
 
 function AccessPanel() {
   const { data: status } = useStatus();
@@ -217,6 +218,7 @@ function GeneralSettings() {
 
 const TABS = [
   { id: 'general', label: 'General' },
+  { id: 'channels', label: 'My channels' },
   { id: 'iptv', label: 'IPTV' },
 ];
 
@@ -233,7 +235,7 @@ export default function Settings() {
         <p className="mt-2 text-sm text-m3-muted">Where the lineup comes from, how it streams, and how your TV apps see this tuner.</p>
       </header>
 
-      <div className="flex gap-2" role="tablist" aria-label="Settings">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Settings">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
             className={`chip ${tab === t.id ? 'chip-active' : ''}`}
@@ -243,7 +245,7 @@ export default function Settings() {
         ))}
       </div>
 
-      {tab === 'iptv' ? <IptvPanel /> : <GeneralSettings />}
+      {tab === 'iptv' ? <IptvPanel /> : tab === 'channels' ? <MyChannelsPanel /> : <GeneralSettings />}
     </div>
   );
 }
