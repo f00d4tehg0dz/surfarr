@@ -15,7 +15,7 @@ function hostOf(url) {
 export function linkKind(url) {
   const host = hostOf(url);
   if (!HOSTS.includes(host)) return '';
-  if (host.endsWith('archive.org')) return 'archive.org';
+  if (host === 'archive.org' || host === 'www.archive.org') return 'archive.org';
   if (/(\?|&)list=|\/show\/VL/.test(url)) return 'playlist';
   if (/(\?|&)v=|youtu\.be\/|\/(live|shorts|embed)\//.test(url)) return 'video';
   return '';
