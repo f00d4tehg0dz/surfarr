@@ -34,6 +34,8 @@ function createApp(opts = {}) {
   app.use(cors());
   // Picking a few thousand channels out of a playlist is a long list
   app.use('/api/iptv', express.json({ limit: '2mb' }));
+  // A backup carries every file in the plugins folder
+  app.use('/api/backup', express.json({ limit: '25mb' }));
   app.use(express.json());
 
   // HDHomeRun device endpoints (no /api prefix — Plex/Jellyfin expect root paths)
@@ -56,6 +58,7 @@ function createApp(opts = {}) {
   app.use('/api/debug', debugLimiter, require('./routes/debugRoute'));
   app.use('/api/plugins', require('./routes/pluginRepoRoute'));
   app.use('/api/mychannels', require('./routes/myChannelsRoute'));
+  app.use('/api/backup', require('./routes/backupRoute'));
   app.use('/api/iptv', require('./routes/iptvRoute'));
 
   // Status endpoint

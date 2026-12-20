@@ -112,13 +112,29 @@ test('SSDP announcements point at the tuner', () => {
   const alive = ssdp.buildNotifyAlive('http://192.168.1.50:5004', '1234ABCD');
   assert.match(alive, /^NOTIFY \* HTTP\/1\.1\r\n/);
   assert.match(alive, /\r\nHOST: 239\.255\.255\.250:1900\r\n/);
-  assert.match(alive, /\r\nLOCATION: http:\/\/192\.168\.1\.50:5004\/discover\.json\r\n/);
+  assert.match(alive, /\r\nLOCATION: http:\/\/192\.168\.1\.50:5004\/device\.xml\r\n/);
   assert.match(alive, /\r\nNTS: ssdp:alive\r\n/);
   assert.match(alive, /\r\nUSN: uuid:1234ABCD::urn:schemas-upnp-org:device:MediaServer:1\r\n/);
   assert.ok(alive.endsWith('\r\n\r\n'), 'a blank line ends the message');
   const found = ssdp.buildSearchResponse('http://192.168.1.50:5004', '1234ABCD');
   assert.match(found, /^HTTP\/1\.1 200 OK\r\n/);
   assert.match(found, /\r\nST: urn:schemas-upnp-org:device:MediaServer:1\r\n/);
-  assert.match(found, /\r\nLOCATION: http:\/\/192\.168\.1\.50:5004\/discover\.json\r\n/);
+  assert.match(found, /\r\nLOCATION: http:\/\/192\.168\.1\.50:5004\/device\.xml\r\n/);
   assert.ok(found.endsWith('\r\n\r\n'));
+});
+
+test('device.xml describes the same device the announcements name', () => {
+  const { deviceXml } = require('../src/hdhr/discoverRoute');
+  const out = deviceXml({ baseUrl: 'http://192.168.1.50:5004', name: 'Den TV & "Retro" <1>', deviceId: '1234ABCD' });
+  assert.match(out, /^<\?xml version="1\.0" encoding="UTF-8"\?>\n<root xmlns="urn:schemas-upnp-org:device-1-0">/);
+  assert.match(out, /<URLBase>http:\/\/192\.168\.1\.50:5004<\/URLBase>/);
+  assert.match(out, /<deviceType>urn:schemas-upnp-org:device:MediaServer:1<\/deviceType>/);
+  assert.match(out, /<friendlyName>Den TV &amp; &quot;Retro&quot; &lt;1&gt;<\/friendlyName>/, 'a name cannot break the XML');
+  assert.match(out, /<UDN>uuid:1234ABCD<\/UDN>/);
+  // The id in the description is the one in the announcement's USN
+  assert.match(ssdp.buildNotifyAlive('http://192.168.1.50:5004', '1234ABCD'), /USN: uuid:1234ABCD::/);
+  // Every tag that opens closes
+  const open = (out.match(/<[a-zA-Z]+[ >]/g) || []).length;
+  const close = (out.match(/<\/[a-zA-Z]+>/g) || []).length;
+  assert.equal(open, close);
 });

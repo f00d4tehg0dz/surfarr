@@ -9,7 +9,7 @@
 //   1. SurfArr broadcasts NOTIFY to 239.255.255.250:1900 every 30s
 //   2. Plex/Jellyfin sends M-SEARCH to 239.255.255.250:1900
 //   3. SurfArr responds with unicast HTTP 200 OK to the requester
-//   4. Plex fetches /discover.json then /lineup.json over HTTP
+//   4. The client reads /device.xml (the LOCATION), then /discover.json and /lineup.json over HTTP
 
 const dgram = require('dgram');
 
@@ -22,7 +22,7 @@ function buildNotifyAlive(baseURL, deviceId) {
     'NOTIFY * HTTP/1.1',
     `HOST: ${SSDP_ADDR}:${SSDP_PORT}`,
     'CACHE-CONTROL: max-age=1800',
-    `LOCATION: ${baseURL}/discover.json`,
+    `LOCATION: ${baseURL}/device.xml`,
     'NT: urn:schemas-upnp-org:device:MediaServer:1',
     'NTS: ssdp:alive',
     'SERVER: SurfArr/1.0 UPnP/1.0',
@@ -36,7 +36,7 @@ function buildSearchResponse(baseURL, deviceId) {
   return [
     'HTTP/1.1 200 OK',
     'CACHE-CONTROL: max-age=1800',
-    `LOCATION: ${baseURL}/discover.json`,
+    `LOCATION: ${baseURL}/device.xml`,
     'EXT:',
     'SERVER: SurfArr/1.0 UPnP/1.0',
     `USN: uuid:${deviceId}::urn:schemas-upnp-org:device:MediaServer:1`,

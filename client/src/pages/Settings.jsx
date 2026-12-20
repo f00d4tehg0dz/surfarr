@@ -6,6 +6,7 @@ import { useStatus } from '../hooks/useSettings';
 import { getAdminKey, setAdminKey } from '../api/retroApi';
 import IptvPanel from '../components/settings/IptvPanel';
 import MyChannelsPanel from '../components/settings/MyChannelsPanel';
+import BackupPanel from '../components/settings/BackupPanel';
 
 function AccessPanel() {
   const { data: status } = useStatus();
@@ -212,6 +213,7 @@ function GeneralSettings() {
           </div>
         )}
       </div>
+      <BackupPanel />
     </>
   );
 }
