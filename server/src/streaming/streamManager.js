@@ -516,8 +516,12 @@ function startIptvChannelStream(channel, res, opts = {}) {
         plan = { video: 'transcode', audio: 'transcode' };
       } else {
         const seen = await ffmpeg.probeIptv(input, profile);
-        probed = !!seen;
+        // Only a look that got the picture's details lets FFmpeg skip its own
+        probed = !!seen && ffmpeg.sawPicture(seen);
         plan = ffmpeg.browserPlan(seen);
+        if (seen && !probed) {
+          console.log(`[IPTV] ${channelId}: joined between keyframes, so the picture is converted and starts at the next keyframe. On some channels that is 10 seconds or more.`);
+        }
       }
       if (isClosed) return;
       if (plan.video !== 'copy' && plan.audio !== 'copy') mode = 'transcode'; // nothing gentler left to try

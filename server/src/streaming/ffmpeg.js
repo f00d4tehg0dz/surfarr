@@ -242,10 +242,27 @@ function browserPlan(streams) {
   const video = streams.find((s) => s && s.codec_type === 'video');
   const audio = streams.find((s) => s && s.codec_type === 'audio');
   return {
-    video: !video ? 'none' : video.codec_name === 'h264' && (!video.pix_fmt || /^yuvj?420p$/.test(video.pix_fmt)) ? 'copy' : 'transcode',
+    // A picture whose details were not seen (no pix_fmt) was joined between
+    // keyframes: it can't be passed through, because the MP4 can't be started
+    // without them. Converting it waits for the keyframe, however long.
+    video: !video ? 'none' : video.codec_name === 'h264' && /^yuvj?420p$/.test(video.pix_fmt || '') ? 'copy' : 'transcode',
     audio: !audio ? 'none' : audio.codec_name === 'aac' ? 'copy' : 'transcode',
   };
 }
+
+// Did the quick look get as far as the picture's details? A provider hands
+// the stream over from wherever it is, and the details (H.264's SPS and PPS)
+// only come with a keyframe. On channels that send one every 10 seconds or
+// more, the look ends before it has seen one.
+function sawPicture(streams) {
+  if (!Array.isArray(streams) || !streams.length) return false;
+  const video = streams.find((s) => s && s.codec_type === 'video');
+  return !video || !!video.pix_fmt;
+}
+
+// What a decoder says, frame after frame, while it waits for that keyframe.
+// Not a fault: one line in the log says so, and the rest is dropped.
+const KEYFRAME_WAIT_RE = /non-existing [SP]PS \d+ referenced|no frame!|decode_slice_header error|Last message repeated \d+ times|Missing reference picture|reference picture missing|mmco: unref short failure|co located POCs unavailable|error while decoding MB|concealing \d+ (DC|AC|MV)|Could not find ref with POC|Invalid NAL unit size|missing picture in access unit/i;
 
 // The video side of a conversion, shaped by the stream profile
 function x264Args(profile) {
@@ -496,11 +513,22 @@ function spawnFfmpeg(args, outputStream) {
   // last words are "Broken pipe" and "Immediate exit requested". That is a
   // hang-up, not a fault, and it doesn't belong in the log as one.
   let stopping = false;
+  let waitingSaid = false;
   proc.stderr.on('data', (d) => {
     if (stopping) return;
-    const line = d.toString();
-    stderrTail = (stderrTail + line).slice(-2000);
-    console.error('[FFmpeg]', line.trim());
+    for (const raw of d.toString().split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (KEYFRAME_WAIT_RE.test(line)) {
+        if (!waitingSaid) {
+          waitingSaid = true;
+          console.log('[FFmpeg] Joined the stream between keyframes. Waiting for the next one before there is a picture.');
+        }
+        continue;
+      }
+      stderrTail = `${stderrTail}${line}\n`.slice(-2000);
+      console.error('[FFmpeg]', line);
+    }
   });
 
   let ended = false;
@@ -544,4 +572,4 @@ function spawnFfmpeg(args, outputStream) {
   return proc;
 }
 
-module.exports = { createStream, createLiveStream, createLocalStream, createIptvStream, createProxyStream, probeIptv, browserPlan, iptvArgs, iptvOutputArgs, iptvHeaders, looksLikeTs };
+module.exports = { createStream, createLiveStream, createLocalStream, createIptvStream, createProxyStream, probeIptv, browserPlan, sawPicture, KEYFRAME_WAIT_RE, iptvArgs, iptvOutputArgs, iptvHeaders, looksLikeTs };

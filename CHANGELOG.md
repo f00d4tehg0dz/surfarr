@@ -4,6 +4,13 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+## [2.1.17] - 2026-12-20
+
+### Fixed
+- **IPTV channels that sat on "Connecting to the channel…" with the log full of `non-existing PPS 0 referenced`.** A provider hands a stream over from wherever it is, and there is no picture until the next keyframe. On channels whose keyframes are far apart the quick look ended before one arrived, the picture was then passed through without its details and FFmpeg gave up at once, and only a third connection to the provider got anywhere. Now such a channel is converted on the first go and waits for its keyframe: one look and one connection, however long the keyframe takes.
+- The decoder's complaints while it waits (`non-existing PPS`, `no frame!` and the like, hundreds of lines) are one line in the log now.
+- The player says it's waiting for the channel's picture when tuning takes more than a few seconds, so it doesn't look stuck.
+
 ## [2.1.16] - 2026-12-20
 
 ### Added

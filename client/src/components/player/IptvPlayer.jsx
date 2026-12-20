@@ -15,6 +15,8 @@ export default function IptvPlayer({ videoId, controls = true, title = 'SurfArr'
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState('tuning'); // tuning | playing | failed
   const [muted, setMuted] = useState(false);
+  // Still tuning after a while: say why, so it doesn't look stuck
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     const v = ref.current;
@@ -22,6 +24,10 @@ export default function IptvPlayer({ videoId, controls = true, title = 'SurfArr'
     let timer = null;
     let gone = false;
     setState('tuning');
+    setSlow(false);
+    // A provider hands the stream over from wherever it is, and there is no
+    // picture until its next keyframe. On some channels that is 10 seconds or more.
+    const slowTimer = setTimeout(() => { if (!gone) setSlow(true); }, 8000);
 
     const onPlaying = () => setState('playing');
     // It has been on for a while: a later drop starts counting from scratch
@@ -56,6 +62,7 @@ export default function IptvPlayer({ videoId, controls = true, title = 'SurfArr'
     return () => {
       gone = true;
       clearTimeout(timer);
+      clearTimeout(slowTimer);
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('timeupdate', onTime);
       v.removeEventListener('error', again);
@@ -86,7 +93,9 @@ export default function IptvPlayer({ videoId, controls = true, title = 'SurfArr'
         <div className="absolute inset-0 grid place-items-center bg-black/70" role="status">
           <div className="text-center">
             <div className="font-mono text-sm font-bold tracking-[0.3em] text-m3-primary animate-on-air">TUNING</div>
-            <div className="mt-2 text-xs text-m3-muted">Connecting to the channel…</div>
+            <div className="mt-2 text-xs text-m3-muted">
+              {slow ? 'Waiting for the channel to send a full picture. Some channels take 10 to 30 seconds to start.' : 'Connecting to the channel…'}
+            </div>
           </div>
         </div>
       )}
