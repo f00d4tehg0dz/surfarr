@@ -37,6 +37,9 @@ test('a browser gets H.264 and AAC as they are, anything else converted', () => 
   assert.deepEqual(ffmpeg.browserPlan([v('mpeg2video', 'yuv420p'), a('mp2')]), { video: 'transcode', audio: 'transcode' });
   assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv422p10le'), a('aac')]), { video: 'transcode', audio: 'copy' }, '10-bit H.264 does not play in a browser');
   assert.deepEqual(ffmpeg.browserPlan([a('aac')]), { video: 'none', audio: 'copy' }, 'a radio channel');
+  // Joined between keyframes: the look saw H.264 but none of its details.
+  // That can't be passed through (the MP4 can't be started), so it is converted.
+  assert.deepEqual(ffmpeg.browserPlan([{ codec_type: 'video', codec_name: 'h264' }, a('aac')]), { video: 'transcode', audio: 'copy' });
   assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p')]), { video: 'copy', audio: 'none' });
   assert.deepEqual(ffmpeg.browserPlan([v('h264', 'yuv420p'), { codec_type: 'data', codec_name: 'timed_id3' }, a('aac')]), { video: 'copy', audio: 'copy' });
   for (const unknown of [null, undefined, [], 'nope']) {
@@ -46,6 +49,43 @@ test('a browser gets H.264 and AAC as they are, anything else converted', () => 
 
 const input = { url: 'https://a.example/live/one.m3u8', headers: { 'User-Agent': 'TestTV/1.0', Referer: 'https://tv.example/' } };
 const after = (args, flag) => args[args.indexOf(flag) + 1];
+
+test('a look that ended before a keyframe is not taken for a full one', () => {
+  assert.equal(ffmpeg.sawPicture([v('h264', 'yuv420p'), a('aac')]), true);
+  assert.equal(ffmpeg.sawPicture([{ codec_type: 'video', codec_name: 'h264' }, a('aac')]), false);
+  assert.equal(ffmpeg.sawPicture([a('aac')]), true, 'radio: there is no picture to wait for');
+  for (const nothing of [null, undefined, [], 'x']) assert.equal(ffmpeg.sawPicture(nothing), false);
+  // With the details missing FFmpeg takes its own full look, not the short one
+  const input = { url: 'https://provider.example/live/1.ts' };
+  const plan = { video: 'transcode', audio: 'copy' };
+  assert.equal(ffmpeg.iptvArgs(input, 'copy', { container: 'mp4', plan, probed: false }).includes('-analyzeduration'), false);
+  assert.equal(ffmpeg.iptvArgs(input, 'copy', { container: 'mp4', plan, probed: true }).includes('-analyzeduration'), true);
+});
+
+test('what a decoder says while it waits for a keyframe is told apart from a real fault', () => {
+  const waiting = [
+    '[h264 @ 0x7f4b79787fc0] non-existing PPS 0 referenced',
+    '    Last message repeated 1 times',
+    '[h264 @ 0x7f4b79787fc0] no frame!',
+    '[h264 @ 0x7f8ea7be1fc0] non-existing SPS 0 referenced in buffering period',
+    '[h264 @ 0x55d0] decode_slice_header error',
+    '[h264 @ 0x55d0] mmco: unref short failure',
+    '[h264 @ 0x55d0] reference picture missing during reorder',
+    '[h264 @ 0x55d0] Missing reference picture, default is 0',
+    '[h264 @ 0x55d0] concealing 3600 DC, 3600 AC, 3600 MV errors in P frame',
+  ];
+  for (const line of waiting) assert.equal(ffmpeg.KEYFRAME_WAIT_RE.test(line), true, line);
+  const faults = [
+    '[http @ 0x55d0] HTTP error 404 Not Found',
+    'https://provider.example/live/1.ts: Server returned 403 Forbidden (access denied)',
+    '[tcp @ 0x55d0] Connection to tcp://provider.example:80 failed: Connection refused',
+    'Error opening input file https://provider.example/live/1.ts.',
+    '[in#0 @ 0x55d0] Error opening input: Invalid data found when processing input',
+    '[out#0/mp4 @ 0x55d0] Error writing trailer: Broken pipe',
+    'Conversion failed!',
+  ];
+  for (const line of faults) assert.equal(ffmpeg.KEYFRAME_WAIT_RE.test(line), false, line);
+});
 
 test('tuners still get MPEG-TS, exactly as before', () => {
   const copy = ffmpeg.iptvArgs(input, 'copy');
@@ -392,6 +432,71 @@ test('a real H.264 channel reaches the browser as MP4', needsFfmpeg, async (t) =
     const out = path.join(media, 'relayed.mp4');
     fs.writeFileSync(out, res.body);
     assert.deepEqual(probe(out).map((s) => s.codec_name).sort(), ['aac', 'h264'], 'passed through, not converted');
+    assert.equal(streamManager.getActiveStreamCount(), 0, 'the tuner is free again');
+  } finally {
+    await origin.close();
+  }
+});
+
+// The report this came from: a provider channel that sat on "Connecting to
+// the channel…" with the log full of "non-existing PPS 0 referenced". A
+// provider hands the stream over from wherever it is; this one's keyframes
+// are far apart, so both the quick look and the pass-through that followed
+// gave up before one arrived.
+test('a channel joined long before its next keyframe still reaches the browser', { ...needsFfmpeg, timeout: 60000 }, async (t) => {
+  const ts = path.join(media, 'longgop.ts');
+  const made = spawnSync(config.ffmpegPath, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440',
+    '-t', '7', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '100', '-keyint_min', '100', '-sc_threshold', '0', '-b:v', '600k', '-c:a', 'aac', '-f', 'mpegts', ts], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const data = fs.readFileSync(ts);
+  const perSecond = data.length / 7;
+  let connections = 0;
+  // Every viewer is let in 0.3 seconds after the first keyframe, at the speed
+  // the channel plays: the next keyframe is 3.7 seconds away.
+  const origin = await serve((req, res) => {
+    connections++;
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    let at = Math.floor((0.3 * perSecond) / 188) * 188;
+    const step = Math.max(188, Math.floor(perSecond / 20 / 188) * 188);
+    const timer = setInterval(() => {
+      if (at >= data.length) { clearInterval(timer); res.end(); return; }
+      res.write(data.subarray(at, at + step));
+      at += step;
+    }, 50);
+    res.on('close', () => clearInterval(timer));
+  });
+  try {
+    const reach = await ffmpegReaches(config.ffmpegPath, `${origin.url}/reach.ts`);
+    if (!reach.ok) {
+      t.skip(`ffmpeg can't open a local socket here (${reach.why})`);
+      return;
+    }
+    connections = 0;
+    const ch = channel([`${origin.url}/longgop.ts`]);
+    const q = quiet();
+    let res;
+    try {
+      res = await new Promise((resolve, reject) => {
+        http.get(`${base}/stream/${ch.id}?format=mp4`, fresh, (r) => {
+          const chunks = [];
+          r.on('data', (c) => chunks.push(c));
+          r.on('end', () => resolve({ status: r.statusCode, type: r.headers['content-type'], body: Buffer.concat(chunks) }));
+        }).on('error', reject);
+      });
+    } finally {
+      q.restore();
+    }
+    assert.equal(res.status, 200, 'it used to end in "This channel is not answering right now"');
+    assert.equal(res.type, 'video/mp4');
+    assert.deepEqual(boxes(res.body).slice(0, 2), ['ftyp', 'moov']);
+    const out = path.join(media, 'longgop.mp4');
+    fs.writeFileSync(out, res.body);
+    assert.deepEqual(probe(out).map((s) => [s.codec_name, s.pix_fmt || '']).sort(), [['aac', ''], ['h264', 'yuv420p']]);
+    assert.equal(connections, 2, 'one look and one relay: no pass-through that fails first, no third connection to the provider');
+    const log = q.lines.join('\n');
+    assert.match(log, /joined between keyframes/);
+    assert.match(log, /\[FFmpeg\] Joined the stream between keyframes/);
+    assert.equal(/non-existing PPS|no frame!/.test(log), false, 'the decoder\'s waiting is one line in the log, not hundreds');
     assert.equal(streamManager.getActiveStreamCount(), 0, 'the tuner is free again');
   } finally {
     await origin.close();
