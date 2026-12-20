@@ -109,7 +109,7 @@ function errorHandler(err, req, res, next) {
   else if (err.type === 'entity.too.large') message = 'The request body is too large';
   else if (status >= 500) message = 'Something went wrong on the server';
   else message = err.message || 'Bad request';
-  if (status >= 500) console.error(`[HTTP] ${req.method} ${req.path} failed:`, err.stack || err.message);
+  if (status >= 500) console.error('[HTTP] %s %s failed: %s', req.method, req.path, err.stack || err.message);
   return res.status(status >= 400 && status < 600 ? status : 500).json({ error: message });
 }
 
