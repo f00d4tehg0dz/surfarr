@@ -14,6 +14,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Images are only pushed where the Docker Hub secrets exist. A fork, or a
+    # copy of this repo without them, still tests and builds; it just doesn't
+    # fail at the login step on every push.
+    env:
+      HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != '' }}
 
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +43,11 @@ jobs:
           npm ci --prefix api-server
           npm test --prefix api-server
 
+      # The dashboard's logic, and a check for source text Tailwind would turn
+      # into broken CSS. No install needed: these tests use nothing but Node.
+      - name: Test dashboard logic
+        run: npm test --prefix client
+
       - name: Set up QEMU (arm64 builds for ARM NAS / Raspberry Pi)
         uses: docker/setup-qemu-action@v3
 
@@ -45,7 +55,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Log in to Docker Hub
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && env.HAS_DOCKERHUB == 'true'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -57,7 +67,7 @@ jobs:
           context: .
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' }}
+          push: ${{ github.event_name == 'push' && env.HAS_DOCKERHUB == 'true' }}
           tags: |
             f00d4tehg0dz/surfarr:latest
             f00d4tehg0dz/surfarr:${{ github.sha }}
@@ -73,7 +83,7 @@ jobs:
           context: .
           file: api-server/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name == 'push' }}
+          push: ${{ github.event_name == 'push' && env.HAS_DOCKERHUB == 'true' }}
           tags: |
             f00d4tehg0dz/surfarr-api:latest
             f00d4tehg0dz/surfarr-api:${{ github.sha }}

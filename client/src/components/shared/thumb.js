@@ -1,4 +1,4 @@
-import { isArchiveId, archiveThumbUrl, isIptvId } from './media';
+import { isArchiveId, archiveThumbUrl, isIptvId } from './media.js';
 
 // Thumbnail for a video id: YouTube (hqdefault always exists; maxres often
 // not) or the Internet Archive item image

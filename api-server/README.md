@@ -47,7 +47,7 @@ For SurfArr, the API and MongoDB in a single stack, use `docker/docker-compose.s
 | `GET /live` | 24/7 live channels |
 | `GET /videos/stats` | Playable, excluded and dead counts per channel |
 | `GET /health`, `GET /health/deep` | Health checks |
-| `PATCH /videos/<id>/dead` | Report a dead video (rate limited) |
+| `PATCH /videos/<id>/dead` | Report a dead video. The API checks it at the source and only marks it dead if it is really gone (10 a minute per address) |
 
 ## Channel lineup mode
 

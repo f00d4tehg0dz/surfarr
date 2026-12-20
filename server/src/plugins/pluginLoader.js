@@ -35,6 +35,13 @@ function resolveYamlPath(yamlFile) {
  * playlist / channel / video, or an archive.org item, collection or search.
  * Returns array of { showName, url }.
  */
+// A YouTube "show" page (youtube.com/show/VL<playlist id>) is a playlist under
+// another address. Read it as the playlist, which is what gets synced.
+function playlistUrl(url) {
+  const show = String(url).match(/youtube\.com\/show\/VL([A-Za-z0-9_-]+)/);
+  return show ? `https://www.youtube.com/playlist?list=${show[1]}` : url;
+}
+
 function parseYamlFile(filePath) {
   if (!fs.existsSync(filePath)) return [];
 
@@ -44,13 +51,13 @@ function parseYamlFile(filePath) {
   for (const line of content.split('\n')) {
     const trimmed = line.trim();
     // '#' lines are comments (disabled sources, notes), never sources
-    if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('https://')) continue;
+    if (!trimmed || trimmed.startsWith('#') || !/https?:\/\//.test(trimmed)) continue;
 
     const urlMatch = trimmed.match(/https?:\/\/[^\s]+/);
     if (!urlMatch) continue;
 
-    const url = urlMatch[0];
-    const beforeUrl = trimmed.slice(0, trimmed.indexOf(url)).replace(/\s*-\s*$/, '').trim();
+    const beforeUrl = trimmed.slice(0, trimmed.indexOf(urlMatch[0])).replace(/\s*-\s*$/, '').trim();
+    const url = playlistUrl(urlMatch[0]);
     // Strip leading year: "1991 - Doug" → "Doug"
     const showName = beforeUrl.replace(/^\d{4}s?\s*-\s*/, '').trim() || 'Untitled';
 

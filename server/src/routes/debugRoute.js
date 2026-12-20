@@ -66,7 +66,9 @@ router.get('/stream/:channelId', async (req, res) => {
 
   const issues = [];
   if (!channel.enabled) issues.push('Channel is disabled');
-  if (channel.isLive) {
+  if (channel.isIptv) {
+    if (!(channel.streamUrls || []).length) issues.push('IPTV channel has no stream address — refresh its source in Settings → IPTV');
+  } else if (channel.isLive) {
     if (!channel.liveVideoId) issues.push('Live channel has no stream ID — run a sync');
     if (channel.liveOnline === false) issues.push('Live stream was offline at last check — run a sync or tune to re-check');
   } else if (totalVideos === 0) issues.push('No cached videos — run a sync from Settings');
@@ -87,7 +89,9 @@ router.get('/stream/:channelId', async (req, res) => {
     decade: channel.decade,
     category: channel.category,
     isLive: !!channel.isLive,
-    live: channel.isLive ? { videoId: channel.liveVideoId, url: channel.liveUrl, youtubeChannel: channel.liveYoutubeChannel, online: channel.liveOnline !== false } : undefined,
+    // Never the addresses themselves: they carry the provider login
+    iptv: channel.isIptv ? { source: channel.iptvSource, streams: (channel.streamUrls || []).length, profile: channel.iptvProfile || 'ffmpeg' } : undefined,
+    live: channel.isLive && !channel.isIptv ? { videoId: channel.liveVideoId, url: channel.liveUrl, youtubeChannel: channel.liveYoutubeChannel, online: channel.liveOnline !== false } : undefined,
     videos: { total: totalVideos, playable: validVideos, dead: deadVideos, withoutDuration: totalVideos - deadVideos - validVideos },
     startEpoch,
     startEpochDate: startEpoch ? new Date(startEpoch).toISOString() : null,

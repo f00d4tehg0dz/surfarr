@@ -120,7 +120,9 @@ async function itemVideos(metaOrId, showName, filter) {
 /** archive.org URL → { identifier, kind } ('details/<id>' or 'download/<id>') */
 function parseArchiveUrl(url) {
   const m = String(url).match(/archive\.org\/(?:details|download|embed)\/([^/?#\s]+)/i);
-  return m ? decodeURIComponent(m[1]) : null;
+  if (!m) return null;
+  // A stray "%" in a hand-typed list must not stop the whole import
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
 }
 
 /**
@@ -131,7 +133,8 @@ async function listArchive(url, showName, filter, { maxItems = 400 } = {}) {
   // Search URL: one item per episode, no collection → every matching item's main file
   const sq = String(url).match(/archive\.org\/search(?:\.php)?\?(?:.*&)?query=([^&#\s]+)/i);
   if (sq) {
-    const q = decodeURIComponent(sq[1].replace(/\+/g, ' '));
+    let q = sq[1].replace(/\+/g, ' ');
+    try { q = decodeURIComponent(q); } catch { /* use it as typed */ }
     return membersVideos(await search(`(${q}) AND mediatype:(movies)`, { rows: maxItems, sort: 'titleSorter asc' }), showName, filter);
   }
   const identifier = parseArchiveUrl(url);

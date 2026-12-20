@@ -11,8 +11,7 @@ const { pluginWriteLimiter } = require('../middleware/rateLimits');
 const router = express.Router();
 const fs = require('fs');
 const path = require('path');
-const https = require('https');
-const http = require('http');
+
 const { getDb } = require('../db/lowdb');
 const { loadPlugins, PLUGINS_DIR } = require('../plugins/pluginLoader');
 const { reconcileChannels, remotePluginChannels } = require('../channels/reconcile');
@@ -28,22 +27,19 @@ const GITHUB_REPO_URL = process.env.PLUGIN_REPO_URL || 'https://raw.githubuserco
 
 // --- Helpers ---
 
-function fetchUrl(url) {
-  return new Promise((resolve, reject) => {
-    const client = url.startsWith('https') ? https : http;
-    client.get(url, (res) => {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        return fetchUrl(res.headers.location).then(resolve, reject);
-      }
-      if (res.statusCode !== 200) {
-        return reject(new Error(`HTTP ${res.statusCode}`));
-      }
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-      res.on('error', reject);
-    }).on('error', reject);
-  });
+const FETCH_TIMEOUT_MS = 20000;
+const MAX_FILE_BYTES = 5 * 1024 * 1024; // a manifest or a pack is a few hundred KB at most
+
+// One file of the plugin repository. Gives up after 20 seconds and on anything
+// bigger than a pack could be, so a stalled or wrong address can't hang the
+// Plugins page or fill memory.
+async function fetchUrl(url) {
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (Number(res.headers.get('content-length')) > MAX_FILE_BYTES) throw new Error('file is too large');
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > MAX_FILE_BYTES) throw new Error('file is too large');
+  return buf.toString('utf8');
 }
 
 function getInstalledPluginFiles() {
@@ -53,6 +49,10 @@ function getInstalledPluginFiles() {
     .map((f) => {
       try {
         const config = JSON.parse(fs.readFileSync(path.join(PLUGINS_DIR, f), 'utf8'));
+        // The plugins folder also holds IPTV sources ("iptv": "<m3u>"). Those
+        // are not plugins: they have their own tab, and must not be listed
+        // (or uninstalled) here.
+        if (!config || typeof config !== 'object' || Array.isArray(config) || iptv.isIptvConfig(config)) return null;
         return { ...config, _configFile: f };
       } catch {
         return null;
@@ -111,7 +111,7 @@ router.get('/repo', async (req, res) => {
     const installed = getInstalledPluginFiles();
     const installedNames = new Set(installed.map((p) => p.name));
 
-    const plugins = manifest.plugins.map((p) => ({
+    const plugins = (Array.isArray(manifest.plugins) ? manifest.plugins : []).map((p) => ({
       ...p,
       installed: installedNames.has(p.name),
     }));
@@ -154,14 +154,14 @@ router.get('/installed', (req, res) => {
 
 // POST /install — install a plugin from the repository
 router.post('/install', pluginWriteLimiter, async (req, res) => {
-  const { pluginId } = req.body;
-  if (!pluginId) {
+  const { pluginId } = req.body || {};
+  if (!pluginId || typeof pluginId !== 'string') {
     return res.status(400).json({ error: 'pluginId is required' });
   }
 
   try {
     const manifest = await loadManifest();
-    const pluginMeta = manifest.plugins.find((p) => p.id === pluginId);
+    const pluginMeta = (Array.isArray(manifest.plugins) ? manifest.plugins : []).find((p) => p && p.id === pluginId);
     if (!pluginMeta) {
       return res.status(404).json({ error: `Plugin "${pluginId}" not found in repository` });
     }
@@ -241,15 +241,15 @@ router.post('/install', pluginWriteLimiter, async (req, res) => {
 
 // POST /uninstall — remove a locally installed plugin
 router.post('/uninstall', pluginWriteLimiter, async (req, res) => {
-  const { pluginId } = req.body;
-  if (!pluginId) {
+  const { pluginId } = req.body || {};
+  if (!pluginId || typeof pluginId !== 'string') {
     return res.status(400).json({ error: 'pluginId is required' });
   }
 
   try {
     // Find the manifest entry to get the config file name
     const manifest = await loadManifest();
-    const pluginMeta = manifest.plugins.find((p) => p.id === pluginId);
+    const pluginMeta = (Array.isArray(manifest.plugins) ? manifest.plugins : []).find((p) => p && p.id === pluginId);
 
     // Also check installed files directly (in case plugin isn't in manifest)
     const installed = getInstalledPluginFiles();
@@ -267,8 +267,10 @@ router.post('/uninstall', pluginWriteLimiter, async (req, res) => {
       return res.status(404).json({ error: `Plugin "${pluginId}" not found` });
     }
 
-    const configPath = path.join(PLUGINS_DIR, path.basename(configFileName));
-    if (!fs.existsSync(configPath)) {
+    const configPath = path.join(PLUGINS_DIR, path.basename(String(configFileName)));
+    // Only what the Plugins page lists can be removed from it (never an IPTV source)
+    const mine = installed.find((p) => p._configFile === path.basename(String(configFileName)));
+    if (!mine || !fs.existsSync(configPath)) {
       return res.status(404).json({ error: `Plugin config file not found: ${configFileName}` });
     }
 
@@ -276,7 +278,9 @@ router.post('/uninstall', pluginWriteLimiter, async (req, res) => {
     fs.unlinkSync(configPath);
 
     // Also drop the YAML we wrote next to it (ignore if it lives elsewhere)
-    const yamlName = pluginMeta?.yamlFile ? path.basename(pluginMeta.yamlFile) : null;
+    // (named by the manifest, or by the plugin's own config when it isn't in the manifest any more)
+    const yamlFrom = pluginMeta?.yamlFile || mine.yamlFile;
+    const yamlName = typeof yamlFrom === 'string' && /\.ya?ml$/i.test(yamlFrom) ? path.basename(yamlFrom) : null;
     if (yamlName && fs.existsSync(path.join(PLUGINS_DIR, yamlName))) {
       try { fs.unlinkSync(path.join(PLUGINS_DIR, yamlName)); } catch {}
     }

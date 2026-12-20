@@ -48,6 +48,22 @@ test('parseYamlFile: one source per line, comments skipped, year stripped', () =
   assert.deepEqual(parseYamlFile(path.join(dir, 'missing.yaml')), []);
 });
 
+test('parseYamlFile: a YouTube "show" page is read as its playlist, and http:// counts', () => {
+  write(
+    'shows.yaml',
+    [
+      'Power Rangers Zeo - https://www.youtube.com/show/VLPLzeo_123-abc?sbp=KgtNaVJIRXVReVAxMEAB',
+      '1979 - An Old Link - http://www.youtube.com/watch?v=iXrZrUmmsp8',
+      'A show page with no playlist in it - https://www.youtube.com/show/SCabc',
+    ].join('\n')
+  );
+  assert.deepEqual(parseYamlFile(path.join(dir, 'shows.yaml')), [
+    { showName: 'Power Rangers Zeo', url: 'https://www.youtube.com/playlist?list=PLzeo_123-abc' },
+    { showName: 'An Old Link', url: 'http://www.youtube.com/watch?v=iXrZrUmmsp8' },
+    { showName: 'A show page with no playlist in it', url: 'https://www.youtube.com/show/SCabc' },
+  ]);
+});
+
 test('a plugin becomes a channel', () => {
   write('doug.yaml', '1991 - Doug - https://www.youtube.com/playlist?list=PLdoug\n');
   write('doug.json', { name: 'Doug TV', channelNumber: 120, yamlFile: 'doug.yaml', category: 'Cartoons' });

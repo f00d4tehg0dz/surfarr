@@ -36,9 +36,11 @@ router.put('/', async (req, res) => {
   ];
   const { FORMAT_MAP } = require('../streaming/ytdlp');
   let apisChanged = false;
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+
   for (const key of allowed) {
-    if (req.body[key] === undefined) continue;
-    let value = req.body[key];
+    if (body[key] === undefined) continue;
+    let value = body[key];
     if (key === 'remoteApiUrl') {
       // One or more API base URLs (comma, space or new line separated).
       // An empty list, or the same list as REMOTE_API_URL, means "use the default".
@@ -56,7 +58,14 @@ router.put('/', async (req, res) => {
       db.data.settings.remoteApiUrlCustom = custom;
       continue;
     }
-    if (key === 'streamQuality' && !FORMAT_MAP[value]) {
+    if (key === 'deviceName') {
+      // Shown in Plex / Jellyfin / Emby as the tuner's name
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > 60 || /[\0-\x1f<>]/.test(value)) {
+        return res.status(400).json({ error: 'deviceName must be 1 to 60 characters of plain text' });
+      }
+      value = value.trim();
+    }
+    if (key === 'streamQuality' && (typeof value !== 'string' || !Object.prototype.hasOwnProperty.call(FORMAT_MAP, value))) {
       return res.status(400).json({ error: `streamQuality must be one of ${Object.keys(FORMAT_MAP).join(', ')}` });
     }
     if (key === 'tunerCount') {
@@ -68,7 +77,7 @@ router.put('/', async (req, res) => {
     db.data.settings[key] = value;
   }
   // Quality is read by the ffmpeg scaler from config at stream start
-  if (req.body.streamQuality) require('../config').streamQuality = req.body.streamQuality;
+  if (body.streamQuality) config.streamQuality = body.streamQuality;
   await db.write();
   // New channel sources: pull the lineup and videos now instead of at 3 AM
   if (apisChanged) {

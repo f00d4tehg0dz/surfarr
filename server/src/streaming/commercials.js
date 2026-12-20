@@ -43,8 +43,11 @@ function getFileDuration(filePath) {
       filePath,
     ]);
     let out = '';
+    // A file ffprobe can't get through must not hold up the break
+    const timer = setTimeout(() => proc.kill('SIGKILL'), 10000);
     proc.stdout.on('data', (d) => (out += d.toString()));
     proc.on('close', () => {
+      clearTimeout(timer);
       try {
         const data = JSON.parse(out);
         resolve(parseFloat(data.format.duration) || 0);
@@ -52,7 +55,7 @@ function getFileDuration(filePath) {
         resolve(0);
       }
     });
-    proc.on('error', () => resolve(0));
+    proc.on('error', () => { clearTimeout(timer); resolve(0); });
   });
 }
 

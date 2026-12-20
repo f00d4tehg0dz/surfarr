@@ -20,7 +20,8 @@ const { validateQuery } = require('../middleware/errorHandler');
 const { DECADES, CATEGORIES, findStandalone } = require('../channels/disabled');
 const lineup = require('../channels/lineup');
 
-const { balancedSample, weekSeed, DEFAULT_LIMIT, MAX_LIMIT } = require('../content/sample');
+const { balancedSample, weekSeed, DEFAULT_LIMIT, clampLimit } = require('../content/sample');
+const maintenance = require('../jobs/maintenance');
 
 const VALID_DECADES = DECADES;
 const VALID_CATEGORIES = CATEGORIES;
@@ -48,7 +49,7 @@ router.get(
         filter.isDead = false;
       }
 
-      const maxLimit = Math.min(parseInt(limit, 10) || DEFAULT_LIMIT, MAX_LIMIT);
+      const maxLimit = clampLimit(limit);
 
       const all = await Video.find(filter)
         .select('id title duration thumbnailUrl showName playlistId isDead lastVerified')
@@ -140,7 +141,7 @@ router.get('/channel/:channelId', async (req, res, next) => {
   try {
     const slug = resolveStandaloneSlug(req.params.channelId) || req.params.channelId;
     const { limit, includeDeadVideos } = req.query;
-    const maxLimit = Math.min(parseInt(limit, 10) || DEFAULT_LIMIT, MAX_LIMIT);
+    const maxLimit = clampLimit(limit);
 
     const videos = await findVideosForStandalone(slug, {
       selectFields: 'id title description duration thumbnailUrl showName isDead lastVerified',
@@ -165,7 +166,8 @@ router.get('/channel/:channelId/slim', async (req, res, next) => {
       limit: DEFAULT_LIMIT,
       includeDead: false,
     });
-    res.json(videos);
+    // The show name was only needed to balance the sample; slim means slim
+    res.json(videos.map((v) => ({ id: v.id, duration: v.duration })));
   } catch (err) {
     next(err);
   }
@@ -210,23 +212,44 @@ router.get('/stats', async (req, res, next) => {
 router.patch('/:videoId/dead', async (req, res, next) => {
   try {
     const { videoId } = req.params;
-    // Validate video ID format: YouTube (11 chars) or Internet Archive
-    // ("ia:<identifier>/<file>", sent URL-encoded)
+
+    // YouTube IDs are 11 chars; archive.org IDs are "ia:<identifier>/<file>"
     if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId) && !/^ia:[\w.-]+\/[^\0]{1,300}$/.test(videoId)) {
       return res.status(400).json({ error: 'Invalid video ID format' });
     }
 
-    const video = await Video.findOneAndUpdate(
-      { id: videoId },
-      { isDead: true },
-      { new: true }
-    );
-
-    if (!video) {
+    // A video can be in the grid, in a plugin channel, or both
+    const [inGrid, inPlugin] = await Promise.all([
+      Video.findOne({ id: videoId }).select('id isDead').lean(),
+      PluginVideo.findOne({ id: videoId }).select('id isDead').lean(),
+    ]);
+    const known = [inGrid, inPlugin].filter(Boolean);
+    if (!known.length) {
       return res.status(404).json({ error: 'Video not found' });
     }
+    if (known.every((v) => v.isDead)) {
+      return res.json({ ok: true, videoId, isDead: true });
+    }
 
-    res.json({ ok: true, videoId, isDead: true });
+    // Anyone can call this, so a report is only a hint. The video is looked
+    // up at its source, and only one that is really gone comes off the air.
+    // (It used to be marked dead on the caller's word alone, for good.)
+    const verdict = await maintenance.checkVideo(videoId);
+    if (verdict.startsWith('dead:')) {
+      const set = { isDead: true, deadReason: verdict.slice(5), lastVerified: new Date() };
+      await Promise.all([Video.updateMany({ id: videoId }, { $set: set }), PluginVideo.updateMany({ id: videoId }, { $set: set })]);
+      return res.json({ ok: true, videoId, isDead: true, reason: set.deadReason });
+    }
+    if (verdict === 'ok') {
+      const set = { lastVerified: new Date() };
+      await Promise.all([Video.updateMany({ id: videoId }, { $set: set }), PluginVideo.updateMany({ id: videoId }, { $set: set })]);
+    }
+    return res.json({
+      ok: true,
+      videoId,
+      isDead: false,
+      message: verdict === 'ok' ? 'The video is still available, so it stays in the lineup.' : 'The video could not be checked right now. The daily check will look at it.',
+    });
   } catch (err) {
     next(err);
   }

@@ -101,4 +101,4 @@ function initSSDP(baseURL, deviceId) {
   return socket;
 }
 
-module.exports = { initSSDP };
+module.exports = { initSSDP, buildNotifyAlive, buildSearchResponse, SSDP_ADDR, SSDP_PORT };

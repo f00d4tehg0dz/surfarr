@@ -41,6 +41,11 @@ let running = false;
 let lastRun = null;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A number of milliseconds from the environment, or the default
+function envMs(name, def) {
+  const n = parseInt(process.env[name], 10);
+  return Number.isFinite(n) && n >= 0 ? n : def;
+}
 
 async function fetchWithTimeout(url, ms = 15000) {
   const ctrl = new AbortController();
@@ -207,9 +212,16 @@ async function availabilitySweep(limit, concurrency, dryRun) {
   ];
   const stats = { checked: 0, ok: 0, dead: 0, unknown: 0, reasons: {}, cooledDown: false, stopped: null };
   let unknownStreak = 0;
-
+  // One pause for every worker. When only the worker that hit the limit slept,
+  // the others ran straight on into the same wall and the sweep gave up within
+  // seconds, long before the pause was over.
+  let pausedUntil = 0;
+  const cooldownMs = envMs('MAINTENANCE_COOLDOWN_MS', 10 * 60 * 1000);
+  const gapMs = envMs('MAINTENANCE_CHECK_GAP_MS', 250);
   async function worker() {
     while (queue.length && !stats.stopped) {
+      const wait = pausedUntil - Date.now();
+      if (wait > 0) { await sleep(wait); continue; }
       const { Model, d } = queue.shift();
       const verdict = await checkVideo(d.id);
       stats.checked++;
@@ -229,9 +241,9 @@ async function availabilitySweep(limit, concurrency, dryRun) {
             // Usually temporary rate limiting: pause 10 minutes, then carry on
             stats.cooledDown = true;
             unknownStreak = 0;
-            log(`YouTube refusing requests (${verdict}) — pausing 10 min`);
-            await sleep(10 * 60 * 1000);
-          } else {
+            pausedUntil = Date.now() + cooldownMs;
+            log(`YouTube refusing requests (${verdict}) — pausing ${Math.round(cooldownMs / 60000)} min`);
+          } else if (Date.now() >= pausedUntil) {
             stats.stopped = `YouTube refusing requests (${verdict}) — stopping; unchecked videos are picked up tomorrow`;
           }
         }
@@ -240,7 +252,7 @@ async function availabilitySweep(limit, concurrency, dryRun) {
       if (stats.checked >= 200 && stats.dead / stats.checked > 0.35) {
         stats.stopped = `${stats.dead}/${stats.checked} dead is implausible — stopping (check YouTube access from this server)`;
       }
-      await sleep(250);
+      await sleep(gapMs);
     }
   }
   await Promise.all(Array.from({ length: concurrency }, worker));
@@ -438,18 +450,25 @@ function scheduleMaintenance() {
     return;
   }
   const hour = parseInt(process.env.MAINTENANCE_HOUR, 10);
-  const runHour = Number.isFinite(hour) ? hour : 4;
-  const next = new Date();
-  next.setUTCHours(runHour, 0, 0, 0);
-  if (next <= new Date()) next.setUTCDate(next.getUTCDate() + 1);
-  const wait = next - Date.now();
-  log(`next run ${next.toISOString()}`);
-  setTimeout(function tick() {
-    runMaintenance().finally(() => setTimeout(tick, 24 * 3600 * 1000));
-  }, wait);
+  const runHour = Number.isFinite(hour) && hour >= 0 && hour <= 23 ? hour : 4;
+  // Aim at the hour again after every run. Waiting a flat 24 hours from the
+  // end of a run pushed the job later each day by however long it took.
+  (function arm() {
+    const next = nextRunAt(new Date(), runHour);
+    log(`next run ${next.toISOString()}`);
+    setTimeout(() => runMaintenance().finally(arm), next - Date.now()).unref?.();
+  })();
 }
 
-module.exports = { runMaintenance, scheduleMaintenance, getLastRun: () => lastRun, isRunning: () => running, checkVideo, liveStatus };
+// The next time the clock shows <hour>:00 UTC, strictly after <now>
+function nextRunAt(now, hour) {
+  const next = new Date(now);
+  next.setUTCHours(hour, 0, 0, 0);
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
+  return next;
+}
+
+module.exports = { runMaintenance, scheduleMaintenance, getLastRun: () => lastRun, isRunning: () => running, checkVideo, liveStatus, availabilitySweep, nextRunAt };
 
 // CLI: node src/jobs/maintenance.js [--dry-run] [--limit N] [--live-only] [--rules-only]
 if (require.main === module) {
