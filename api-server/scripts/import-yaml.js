@@ -323,7 +323,8 @@ function parseYamlFile(filePath) {
     }
 
     // Extract playlist ID
-    const listMatch = url.match(/[?&]list=([A-Za-z0-9_-]+)/);
+    // (a "show" page, youtube.com/show/VL<playlist id>, is a playlist too)
+    const listMatch = url.match(/[?&]list=([A-Za-z0-9_-]+)/) || url.match(/youtube\.com\/show\/VL([A-Za-z0-9_-]+)/);
     // Extract video ID from any URL format
     const videoId = extractVideoId(url);
 

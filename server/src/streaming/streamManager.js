@@ -604,4 +604,17 @@ function getRecentlyFailedCount() {
   return n;
 }
 
-module.exports = { startChannelStream, getActiveStreamCount, getRecentlyFailedCount, markVideoDead };
+/**
+ * Stop every running stream (shutdown). Returns how many were stopped.
+ */
+function stopAll() {
+  let n = 0;
+  for (const procs of activeProcs.values()) {
+    for (const proc of procs) {
+      try { proc.kill('SIGTERM'); n++; } catch { /* already gone */ }
+    }
+  }
+  return n;
+}
+
+module.exports = { startChannelStream, getActiveStreamCount, getRecentlyFailedCount, markVideoDead, stopAll };

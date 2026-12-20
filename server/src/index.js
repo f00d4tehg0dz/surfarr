@@ -8,12 +8,7 @@
 //   5. Register all routes
 //   6. Register cron jobs (dailySync, cleanup, EPG refresh)
 
-const express = require('express');
-const { guardApi, adminTokenConfigured } = require('./middleware/requireAdmin');
-const { debugLimiter, pageLimiter } = require('./middleware/rateLimits');
-const cors = require('cors');
-const path = require('path');
-const fs = require('fs');
+const { createApp } = require('./app');
 
 const config = require('./config');
 const { probeVersion } = require('./binaries');
@@ -25,18 +20,6 @@ const streamManager = require('./streaming/streamManager');
 const ytdlp = require('./streaming/ytdlp');
 
 // Routes
-const discoverRoute = require('./hdhr/discoverRoute');
-const lineupRoute = require('./hdhr/lineupRoute');
-const epgRoute = require('./epg/epgRoute');
-const m3uRoute = require('./routes/m3uRoute');
-const channelLogoRoute = require('./hdhr/channelLogo');
-const channelsRoute = require('./routes/channelsRoute');
-const settingsRoute = require('./routes/settingsRoute');
-const streamRoute = require('./routes/streamRoute');
-const reportsRoute = require('./reports/reportRoute');
-const debugRoute = require('./routes/debugRoute');
-const pluginRepoRoute = require('./routes/pluginRepoRoute');
-const iptvRoute = require('./routes/iptvRoute');
 
 const pkg = require('../package.json');
 
@@ -102,73 +85,7 @@ async function main() {
   }
 
   // --- Step 4: Express ---
-  const app = express();
-  app.disable('x-powered-by');
-  // Behind a reverse proxy: TRUST_PROXY=1 (or a hop count / subnet) so req.ip
-  // is the real client — required for the local-network admin check.
-  if (process.env.TRUST_PROXY && process.env.TRUST_PROXY !== '0' && process.env.TRUST_PROXY !== 'false') {
-    const tp = process.env.TRUST_PROXY;
-    app.set('trust proxy', /^\d+$/.test(tp) ? parseInt(tp, 10) : tp === 'true' ? true : tp);
-  }
-  app.use(cors());
-  // Picking a few thousand channels out of a playlist is a long list
-  app.use('/api/iptv', express.json({ limit: '2mb' }));
-  app.use(express.json());
-
-  // HDHomeRun device endpoints (no /api prefix — Plex/Jellyfin expect root paths)
-  app.use('/', discoverRoute);
-  app.use('/', lineupRoute);
-  app.use('/', epgRoute);
-  app.use('/', m3uRoute);
-  // Channel logo tiles for the guide and the M3U (Emby, Jellyfin, IPTV players)
-  app.use('/', channelLogoRoute);
-
-  // Stream endpoint
-  app.use('/stream', streamRoute);
-
-  // JSON API for the React dashboard. Reads are open; changes (and debug
-  // tools) need the local network or ADMIN_TOKEN — see middleware/requireAdmin.
-  app.use('/api', guardApi);
-  app.use('/api/channels', channelsRoute);
-  app.use('/api/settings', settingsRoute);
-  app.use('/api/reports', reportsRoute);
-  app.use('/api/debug', debugLimiter, debugRoute);
-  app.use('/api/plugins', pluginRepoRoute);
-  app.use('/api/iptv', iptvRoute);
-
-  // Status endpoint
-  app.get('/api/status', (req, res) => {
-    res.json({
-      status: 'ok',
-      version: pkg.version,
-      platform: `${process.platform}/${process.arch}`,
-      deviceId: config.deviceId,
-      deviceName: db.data.settings.deviceName || config.deviceName,
-      activeStreams: streamManager.getActiveStreamCount(),
-      adminMode: adminTokenConfigured ? 'token' : 'local-network',
-      recentlyFailedVideos: streamManager.getRecentlyFailedCount(),
-      binaries: {
-        ffmpeg: config.ffmpegPath,
-        ytdlp: [config.ytdlpPath, ...config.ytdlpPrefixArgs].join(' '),
-        warnings: config.binaryWarnings,
-      },
-      uptime: Math.floor(process.uptime()),
-    });
-  });
-
-  // Serve React dashboard (production build)
-  const clientDist = path.join(__dirname, '../public');
-  const indexPath = path.join(clientDist, 'index.html');
-  app.use(express.static(clientDist));
-  app.get('*', pageLimiter, (req, res) => {
-    if (req.path.startsWith('/api/') || req.path.startsWith('/stream/')) {
-      return res.status(404).json({ error: 'Not found' });
-    }
-    if (!fs.existsSync(indexPath)) {
-      return res.status(404).send('Dashboard not built yet. Run: npm run build in client/');
-    }
-    res.sendFile(indexPath);
-  });
+  const app = createApp();
 
   const server = app.listen(config.port, config.host, () => {
     console.log(`[Boot] HTTP server listening on http://${hostIp}:${config.port}`);
@@ -201,6 +118,9 @@ async function main() {
 
   const shutdown = (signal) => {
     console.log(`[Boot] ${signal} received — shutting down`);
+    // Viewers' FFmpeg processes are ours to stop; left alone they outlive us
+    const stopped = streamManager.stopAll();
+    if (stopped) console.log(`[Boot] Stopped ${stopped} running stream(s)`);
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();
   };
@@ -209,6 +129,13 @@ async function main() {
 
   console.log('✅ SurfArr ready.\n');
 }
+
+// One promise nobody was waiting on must not take the TV down with it. Node
+// would exit on an unhandled rejection; a media server is better off logging
+// it and staying on the air.
+process.on('unhandledRejection', (reason) => {
+  console.error('[Boot] Unhandled rejection (server keeps running):', reason && reason.stack ? reason.stack : reason);
+});
 
 main().catch((err) => {
   console.error('Fatal startup error:', err);

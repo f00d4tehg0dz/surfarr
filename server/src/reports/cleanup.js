@@ -12,6 +12,8 @@
 const { batchValidate } = require('./validator');
 const { getDb } = require('../db/lowdb');
 
+const SETTLED_KEEP_DAYS = 30;
+
 async function runCleanup() {
   const db = getDb();
   let removedCount = 0;
@@ -41,15 +43,17 @@ async function runCleanup() {
 
         // Mark all reports for this video as resolved
         for (const report of db.data.reports) {
-          if (report.videoId === videoId) {
+          if (report.videoId === videoId && report.status !== 'resolved') {
             report.status = 'resolved';
+            report.settledAt = new Date().toISOString();
           }
         }
       } else {
         // Video is alive — dismiss the report
         for (const report of db.data.reports) {
-          if (report.videoId === videoId && report.status !== 'resolved') {
+          if (report.videoId === videoId && report.status !== 'resolved' && report.status !== 'dismissed-alive') {
             report.status = 'dismissed-alive';
+            report.settledAt = new Date().toISOString();
           }
         }
       }
@@ -80,9 +84,17 @@ async function runCleanup() {
         return true;
       });
       removedCount += before - channel.cachedVideos.length;
-      checkedCount += deadIds.length;
     }
+    checkedCount += deadIds.length;
   }
+
+  // Settled reports are only history. A month of it is plenty.
+  const cutoff = Date.now() - SETTLED_KEEP_DAYS * 86400000;
+  db.data.reports = db.data.reports.filter((r) => {
+    const settled = r.status === 'resolved' || r.status === 'dismissed-alive';
+    const at = new Date(r.settledAt || r.reportedAt || 0).getTime();
+    return !(settled && Number.isFinite(at) && at < cutoff);
+  });
 
   await db.write();
   console.log(

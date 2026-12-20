@@ -9,7 +9,8 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - **IPTV channels play in the dashboard.** The player, the guide preview and TV mode showed "No signal" for IPTV channels, they only worked in Plex, Jellyfin, Emby and IPTV apps. The server now hands the channel to the browser as MP4 (`/stream/<id>?format=mp4`), passing H.264/AAC through and converting anything else.
 - **IPTV tab in Settings.** Add IPTV from the dashboard: paste an M3U address (and a guide address, or use the one the playlist names), load the channels, search or filter by group, tick the ones you want and add them to your lineup. Sources can be refreshed, edited, switched off and removed there, and there's a JSON box if you'd rather paste a config. A source file can now list `"include"` to keep only some channels of a playlist.
 - **Commercials and bumpers from playlists.** A plugin can name YAML lists for its commercials and for its bumpers (`"commercials": [...]`, `"bumpers": [...]`), YouTube or archive.org, and a break plays bumper, commercials, bumper between episodes. `COMMERCIALS_YAML` and `BUMPERS_YAML` do the same for every channel with commercial breaks on. Your own clips folder still works and is the fallback (#13).
-- Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build.
+- Unit tests for the server and the API (`npm test` in `server/` and `api-server/`), run on every push before the images build. They now cover every module: the whole web app and its admin guard, settings, reports and cleanup, the plugin repository (and every line of the lists that ship in it), tuner discovery, finding yt-dlp and FFmpeg, the lineup-from-API logic, every public API route over a stand-in database, the rate limits, the nightly maintenance sweep and the import helpers.
+- Unit tests for the dashboard's logic (`npm test` in `client/`), and a check that catches source text Tailwind would turn into broken CSS before it breaks the image build.
 - **archive.org in plugin lists.** A line in a plugin's YAML can now be an Internet Archive item, collection or search, not only YouTube. Every MP4 in it becomes an episode, so you can build a channel from your own uploads. Works for plugins you install or write yourself and for `import-plugins.js` on a self-hosted API.
 - The channel packs list their Internet Archive shows as real sources now (Kids WB was empty without them). Unsolved Mysteries gets two Archive sets for episodes YouTube hides behind an age check.
 - **Toonami** channel pack in the Plugin Store: full broadcast blocks with the bumpers and commercials. Now with the Toonami Rising Sun playlist as a second source of blocks.
@@ -21,12 +22,28 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 - **Music video channels.** A plugin can set `"category": "Music Videos"` (or Commercials, Bumpers, Theme Songs, Trailers) in its config so short videos aren't filtered out as clips. The log now tells you when a channel is being emptied for that reason (#9).
 
 ### Changed
+- CI only logs in to Docker Hub and pushes images where the Docker Hub secrets exist, so a fork or a copy without them tests and builds instead of failing at the login step.
 - Self-hosted API: `import-live.js` switches off a live channel when its line is taken out of `live-channels.yaml`. Before, the channel stayed on the air until you removed it from the database by hand.
 - The lineup, the M3U and the guide now share one rule for which channels are on the air, so they can't disagree.
 - Working out what's playing no longer looks up a module on every request. On a slow or network disk that was most of the cost of a dashboard refresh.
 - Two plugins asking for the same channel number: the one whose file name comes first wins, on every system.
 
 ### Fixed
+- **API: anyone could take videos off the air.** `PATCH /videos/<id>/dead` marked a video dead on the caller's word, for good, and it is open to the internet. A report is now only a hint: the API checks the video at YouTube or the Internet Archive and only marks it dead when it is really gone. Plugin-channel videos can be reported too.
+- **API: stack traces leaked when `NODE_ENV` wasn't set.** An unset `NODE_ENV` counted as development, so error answers carried a stack trace. They're only sent with `NODE_ENV=development` now.
+- A request with a body that isn't valid JSON got an HTML error page from the server (with a stack trace outside Docker). It gets a JSON error. Unknown addresses under `/api` and `/stream` answer in JSON for every method, not just GET.
+- A promise nobody was waiting on could take the whole server down. It's logged and the server stays up.
+- The server stops its FFmpeg processes when it shuts down.
+- **Settings:** a stream quality of `constructor` (or any other built-in object key) was accepted. A device name is checked now too: 1 to 60 characters of plain text.
+- **Plugins page:** IPTV sources showed up in the installed plugins list, and could be deleted from it. Fetching the plugin repository had no timeout and no size limit. Uninstalling a pack that's no longer in the repository left its list file behind.
+- **Reports:** only real video ids can be reported (an IPTV channel's id was passed on to yt-dlp). The list is capped at 1000 and settled reports are dropped after 30 days. The nightly cleanup's "checked" count was multiplied by the number of channels.
+- `/api/debug/stream/<id>` told IPTV channels to "run a sync" for a stream ID they never have.
+- A stray `%` in a hand-typed archive.org address stopped the plugin's sync.
+- **Fox Kids was missing Power Rangers Zeo and Turbo.** Their two lines in the list were YouTube "show" page links, which the sync skipped without a word. The list now has the plain playlist links, a show page link (`youtube.com/show/VL...`) is read as its playlist from here on, and a list line starting with `http://` is no longer skipped either.
+- A commercial file ffprobe can't get through no longer holds up the break (10 second limit).
+- `GET /videos/channel/<id>/slim` on the API returned more than the id and duration.
+- **API: the nightly check gave up as soon as YouTube pushed back.** When YouTube started refusing requests only one of the workers paused, the others ran on into the same wall and the sweep stopped within seconds. Now they all wait out the pause, then carry on.
+- **API: the nightly check drifted later every day** by however long the run took. It aims at `MAINTENANCE_HOUR` again after each run.
 - **IPTV guides didn't map.** Channels only matched a guide by `tvg-id`, so playlists that leave `tvg-id` empty and key their guide by channel name (a lot of providers) got no programmes at all. Channels now also match by name, and by name without the country tag and "HD".
 - **Big IPTV guides weren't read.** Anything over 60 MB gzipped was refused, and the whole file was unpacked into memory. Guides are read as a stream now, so a national guide (60 MB packed, half a gigabyte unpacked) takes a few seconds and little memory. A guide that can't be read is shown on its source in Settings instead of only in the log.
 - **No sound on IPTV channels in the dashboard player.** When a channel's AAC sound was passed through, the MP4 the browser got had no decoder settings for it, so the picture played silent. Sound a quick look at the stream missed is no longer dropped either.

@@ -1,7 +1,6 @@
 'use strict';
 
 const logger = require('../logger');
-const config = require('../config');
 
 // Validation helper — checks query params and returns 400 if invalid
 function validateQuery(schema) {
@@ -46,13 +45,17 @@ function validateQuery(schema) {
 // Global error handler — catches unhandled errors from route handlers
 function globalErrorHandler(err, req, res, next) {
   const status = err.status || err.statusCode || 500;
+  // A stack trace in the answer tells a stranger how the server is laid out.
+  // Only when someone has asked for it by name: an unset NODE_ENV used to
+  // count as development, so a server started without it leaked them.
+  const verbose = process.env.NODE_ENV === 'development';
 
   logger.error('[Error]', {
     message: err.message,
     status,
     path: req.path,
     ip: req.ip,
-    stack: config.nodeEnv !== 'production' ? err.stack : undefined,
+    stack: status >= 500 || verbose ? err.stack : undefined,
   });
 
   // Never leak stack traces or internal details in production
@@ -60,7 +63,7 @@ function globalErrorHandler(err, req, res, next) {
     error: status === 500 ? 'Internal Server Error' : err.message || 'Error',
   };
 
-  if (config.nodeEnv !== 'production') {
+  if (verbose) {
     body.stack = err.stack;
   }
 

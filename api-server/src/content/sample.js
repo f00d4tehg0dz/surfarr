@@ -53,4 +53,11 @@ function balancedSample(videos, limit, seed) {
   return out;
 }
 
-module.exports = { balancedSample, weekSeed, DEFAULT_LIMIT, MAX_LIMIT };
+// ?limit=… from a request: a whole number from 1 to `max`, or the default
+function clampLimit(value, def = DEFAULT_LIMIT, max = MAX_LIMIT) {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : Math.min(def, max);
+}
+
+module.exports = {
+  clampLimit, balancedSample, weekSeed, DEFAULT_LIMIT, MAX_LIMIT };

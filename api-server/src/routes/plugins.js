@@ -8,6 +8,7 @@
 const express = require('express');
 const router = express.Router();
 const { PluginChannel, PluginVideo } = require('../db/mongodb');
+const { clampLimit } = require('../content/sample');
 
 // GET /plugins — list all plugin channels
 router.get('/', async (req, res, next) => {
@@ -49,7 +50,7 @@ router.get('/:pluginId/videos', async (req, res, next) => {
       filter.isDead = false;
     }
 
-    const maxLimit = Math.min(parseInt(limit, 10) || 500, 500);
+    const maxLimit = clampLimit(limit, 500, 500);
 
     const videos = await PluginVideo.find(filter)
       .select('id title description duration thumbnailUrl showName year isDead lastVerified')
