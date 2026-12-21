@@ -48,6 +48,7 @@ function createApp(opts = {}) {
 
   // Stream endpoint
   app.use('/stream', require('./routes/streamRoute'));
+  app.use('/hls', require('./routes/hlsRoute'));
 
   // JSON API for the React dashboard. Reads are open; changes (and debug
   // tools) need the local network or ADMIN_TOKEN — see middleware/requireAdmin.

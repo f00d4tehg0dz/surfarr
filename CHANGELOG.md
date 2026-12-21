@@ -4,8 +4,13 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+## [2.1.19]
+
 ### Added
 - **SurfArr Player for Windows** (`player/`), written in Rust. It finds your SurfArr server on the network, shows the channels with what's on now and next, and plays them. A workflow builds and signs the installer and attaches it to a release for a `player-v*` tag.
+- **SurfArr Player for Android** (`player-android/`), a native app for phones, tablets and Android TV. Finds the server, channel list with now and next, swipes or the remote to change channel, the number keys to go straight to one. A workflow tests and builds it, signs it with your key when it's set up, and attaches the APK and Play Store bundle to a release for an `android-v*` tag.
+- **Channels as HLS**: `/hls/<channel>.m3u8`, for players that only take HLS (iPhone, iPad, Apple TV, Safari). The same stream a tuner gets, cut into pieces at keyframes and kept in memory. A viewing uses a tuner like any stream and ends once nothing has asked for it for 30 seconds.
+- `/stream/<channel>?timeline=continuous`: the stream with its clock kept running across the joins between videos. Each video used to start its clock at zero again, which Plex, Jellyfin and Emby cope with but a player reading the stream itself does not: it stalled at every new video. Tuners and media servers get the stream as before.
 
 ## [2.1.18] - 2026-12-21
 
