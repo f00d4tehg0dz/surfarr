@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SurfArr Player</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <video id="video" playsinline></video>
+
+  <!-- What is on: shown when a channel is tuned and when the mouse moves -->
+  <div id="banner" class="banner" hidden>
+    <div class="banner-number" id="banner-number"></div>
+    <div class="banner-body">
+      <div class="banner-name" id="banner-name"></div>
+      <div class="banner-now" id="banner-now"></div>
+      <div class="banner-bar"><div id="banner-progress"></div></div>
+      <div class="banner-next" id="banner-next"></div>
+    </div>
+  </div>
+
+  <div id="entry" class="entry" hidden></div>
+  <div id="status" class="status" hidden></div>
+
+  <aside id="list" class="list" hidden>
+    <div class="list-head">
+      <span id="list-title">Channels</span>
+      <button type="button" id="list-close" title="Close (Esc)">Close</button>
+    </div>
+    <ul id="list-items"></ul>
+  </aside>
+
+  <div id="controls" class="controls" hidden>
+    <button type="button" id="btn-list" title="Channels (Enter)">Channels</button>
+    <button type="button" id="btn-down" title="Channel down (Down arrow)">CH −</button>
+    <button type="button" id="btn-up" title="Channel up (Up arrow)">CH +</button>
+    <span class="spacer"></span>
+    <button type="button" id="btn-mute" title="Mute (M)">Mute</button>
+    <input type="range" id="volume" min="0" max="100" value="100" title="Volume">
+    <button type="button" id="btn-full" title="Full screen (F)">Full screen</button>
+    <button type="button" id="btn-tuner" title="Choose another server">Server</button>
+  </div>
+
+  <!-- First run, or when the server can't be reached -->
+  <section id="setup" class="setup" hidden>
+    <div class="setup-card">
+      <h1>SurfArr Player</h1>
+      <p id="setup-message">Looking for SurfArr on your network…</p>
+      <ul id="setup-found"></ul>
+      <form id="setup-form">
+        <label for="setup-address">Or type your server's address</label>
+        <div class="setup-row">
+          <input id="setup-address" type="text" placeholder="192.168.1.50:5004" autocomplete="off" spellcheck="false">
+          <button type="submit">Connect</button>
+        </div>
+      </form>
+      <p id="setup-error" class="setup-error" hidden></p>
+      <button type="button" id="setup-again" class="link">Search again</button>
+    </div>
+  </section>
+
+  <script src="vendor/mpegts.js"></script>
+  <script src="lib/guide.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
