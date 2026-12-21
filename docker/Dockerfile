@@ -1,26 +1,43 @@
 # SurfArr — Multi-stage Docker build (linux/amd64 + linux/arm64)
 #
 # Stage 1: Build the React client
-# Stage 2: Runtime with Node.js 22, FFmpeg and yt-dlp on Alpine
+# Stage 2: The server's npm packages
+# Stage 3: Runtime with Node.js 22, FFmpeg and yt-dlp on Alpine
+#
+# Stages 1 and 2 run on the machine doing the build ($BUILDPLATFORM), never
+# under emulation: the dashboard is plain files and the server's packages are
+# plain JavaScript, the same for every architecture. npm run under QEMU for
+# the arm64 image could hang for hours at "npm ci".
 #
 # Build from the repo root:  docker build -f docker/Dockerfile -t surfarr .
 
 # ─────────────────────────────────────────────────────────────────
 # Stage 1: React build
 # ─────────────────────────────────────────────────────────────────
-FROM node:22-alpine AS client-builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS client-builder
 
 WORKDIR /app/client
 
 COPY client/package*.json ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 
 COPY client/ ./
 RUN npm run build
 # Build output goes to ../server/public (set in vite.config.js)
 
 # ─────────────────────────────────────────────────────────────────
-# Stage 2: Runtime
+# Stage 2: The server's production packages (no native code in them;
+# test/misc.test.js fails if one ever arrives)
+# ─────────────────────────────────────────────────────────────────
+FROM --platform=$BUILDPLATFORM node:22-alpine AS server-deps
+
+WORKDIR /app/server
+COPY server/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
+
+# ─────────────────────────────────────────────────────────────────
+# Stage 3: Runtime
 # ─────────────────────────────────────────────────────────────────
 FROM node:22-alpine AS runtime
 
@@ -67,10 +84,9 @@ ENV NODE_ENV=production \
 
 WORKDIR /app/server
 
-# Install production dependencies only
+# Production dependencies, installed in stage 2
 COPY server/package*.json ./
-RUN npm ci --omit=dev \
-    && npm cache clean --force
+COPY --from=server-deps /app/server/node_modules ./node_modules
 
 # Copy server source, then make sure no developer .env rides along
 COPY server/ ./

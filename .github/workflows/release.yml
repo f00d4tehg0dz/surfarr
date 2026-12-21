@@ -16,6 +16,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    # A build that hangs fails here, not six hours later
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
