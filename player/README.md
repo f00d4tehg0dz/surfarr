@@ -56,3 +56,9 @@ cd player && npm test
 Signing is switched on by adding secrets and variables to the repository (Settings → Secrets and variables → Actions). The workflow file lists them. With Azure Artifact Signing: the secrets `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET` and `AZURE_TENANT_ID`, and the variables `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT`, `AZURE_SIGNING_PROFILE` and, to check the name on the certificate, `AZURE_SIGNING_PUBLISHER`. Without any, the installer is built unsigned.
 
 Pull requests sign with a throwaway certificate that nobody trusts, only to prove the signing steps still work.
+
+When Azure signing is set up, every run first signs a small throwaway file with it (the step "Check that Azure signing works"), before the long build and on pull requests too. If that step fails, its log has everything SignTool said and what it usually means. The usual ones:
+
+- **403 Forbidden**: the app registration is missing the role `Artifact Signing Certificate Profile Signer` (older accounts call it `Trusted Signing Certificate Profile Signer`) on the signing account, or `AZURE_SIGNING_ENDPOINT` is not the account's region, or the account or profile name is not spelled as in the portal.
+- **AADSTS7000215, invalid_client**: `AZURE_CLIENT_SECRET` is not the secret's Value, or it has run out.
+- **AADSTS700016, AADSTS90002**: `AZURE_CLIENT_ID` or `AZURE_TENANT_ID` is wrong.

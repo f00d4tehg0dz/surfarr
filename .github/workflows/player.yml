@@ -4,6 +4,8 @@ name: Windows Player
 #
 #   pull request   tests, builds, and signs with a throwaway certificate to
 #                  prove the signing steps work. Nothing is published.
+#                  When Azure signing is set up, a throwaway file is signed
+#                  with it too, so a problem with the setup shows here.
 #   push to main   tests and builds. Signed if signing is set up.
 #   player-v* tag  the same, then the installer is attached to a release.
 #
@@ -72,34 +74,16 @@ jobs:
           || (secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TENANT_ID != '' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT != '' && vars.AZURE_SIGNING_PROFILE != '') && 'azure'
           || 'none'
         }}
+      # Azure signing is set up, whichever way this run signs its installer
+      AZURE_READY: ${{ secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_TENANT_ID != '' && vars.AZURE_SIGNING_ENDPOINT != '' && vars.AZURE_SIGNING_ACCOUNT != '' && vars.AZURE_SIGNING_PROFILE != '' && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Keep Rust builds between runs
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: player/src-tauri -> target
-
-      - name: The tag matches the version
-        if: startsWith(github.ref, 'refs/tags/player-v')
-        shell: pwsh
-        run: |
-          $version = (Get-Content player/package.json -Raw | ConvertFrom-Json).version
-          if ("player-v$version" -ne $env:GITHUB_REF_NAME) {
-            throw "The tag is $env:GITHUB_REF_NAME but player/package.json says $version"
-          }
-
-      - name: Install
-        working-directory: player
-        run: |
-          npm install --no-audit --no-fund
-          npm run vendor
-
       - name: Get ready to sign
-        if: env.SIGN_WITH != 'none'
+        if: env.SIGN_WITH != 'none' || env.AZURE_READY == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -122,7 +106,7 @@ jobs:
             "SIGN_PFX_PATH=$pfx" >> $env:GITHUB_ENV
             "WINDOWS_CERTIFICATE_PASSWORD=$password" >> $env:GITHUB_ENV
           }
-          if ($env:SIGN_WITH -eq 'azure') {
+          if ($env:AZURE_READY -eq 'true') {
             # Microsoft's signing library for SignTool, from NuGet (its name changed with the service's)
             $dir = Join-Path $env:RUNNER_TEMP 'azure-signing'
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -139,18 +123,85 @@ jobs:
             if (-not $got) { throw 'Could not download the Azure signing library' }
             $dlib = Get-ChildItem -Path $dir -Recurse -Filter Azure.CodeSigning.Dlib.dll | Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
             if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll was not in the package' }
+            "Library: $($dlib.FullName), version $($dlib.VersionInfo.FileVersion)"
+            # The library runs on .NET 8. Without it SignTool only says "unexpected internal error".
+            $runtimes = @()
+            try { $runtimes = @(dotnet --list-runtimes | Select-String '^Microsoft\.NETCore\.App ') } catch { 'dotnet is not on this machine' }
+            ".NET runtimes here: $(($runtimes | ForEach-Object { ($_.Line -split ' ')[1] }) -join ', ')"
+            if (-not ($runtimes | Where-Object { $_.Line -match '^Microsoft\.NETCore\.App 8\.' })) {
+              'Installing the .NET 8 runtime'
+              Invoke-WebRequest -Uri 'https://dot.net/v1/dotnet-install.ps1' -OutFile (Join-Path $dir 'dotnet-install.ps1')
+              & (Join-Path $dir 'dotnet-install.ps1') -Channel 8.0 -Runtime dotnet -Architecture x64 -InstallDir (Join-Path $env:ProgramFiles 'dotnet')
+            }
+            # Only the app registration's id and secret are tried for signing in,
+            # so a wrong one is reported as that and not as something else's failure
             $metadata = Join-Path $dir 'metadata.json'
-            @{ Endpoint = $env:AZURE_SIGNING_ENDPOINT; CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT; CertificateProfileName = $env:AZURE_SIGNING_PROFILE } | ConvertTo-Json | Set-Content -Path $metadata -Encoding utf8NoBOM
+            [ordered]@{
+              Endpoint = $env:AZURE_SIGNING_ENDPOINT.Trim().TrimEnd('/')
+              CodeSigningAccountName = $env:AZURE_SIGNING_ACCOUNT.Trim()
+              CertificateProfileName = $env:AZURE_SIGNING_PROFILE.Trim()
+              ExcludeCredentials = @('ManagedIdentityCredential', 'WorkloadIdentityCredential', 'SharedTokenCacheCredential', 'VisualStudioCredential', 'VisualStudioCodeCredential', 'AzureCliCredential', 'AzurePowerShellCredential', 'AzureDeveloperCliCredential', 'InteractiveBrowserCredential')
+            } | ConvertTo-Json | Set-Content -Path $metadata -Encoding utf8NoBOM
             "AZURE_SIGNING_DLIB=$($dlib.FullName)" >> $env:GITHUB_ENV
             "AZURE_SIGNING_METADATA=$metadata" >> $env:GITHUB_ENV
           }
-          # Tell Tauri to sign everything it builds with player/scripts/sign.ps1
-          $script = (Resolve-Path player/scripts/sign.ps1).Path
-          $config = @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '%1') } } } }
-          if ($env:SIGN_WITH -eq 'azure' -and $env:AZURE_SIGNING_PUBLISHER) { $config.bundle.publisher = $env:AZURE_SIGNING_PUBLISHER }
-          $file = Join-Path $env:RUNNER_TEMP 'tauri.sign.json'
-          $config | ConvertTo-Json -Depth 6 | Set-Content -Path $file -Encoding utf8NoBOM
-          "TAURI_SIGN_CONFIG=$file" >> $env:GITHUB_ENV
+          if ($env:SIGN_WITH -ne 'none') {
+            # Tell Tauri to sign everything it builds with player/scripts/sign.ps1
+            $script = (Resolve-Path player/scripts/sign.ps1).Path
+            $config = @{ bundle = @{ windows = @{ signCommand = @{ cmd = 'pwsh'; args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '%1') } } } }
+            if ($env:SIGN_WITH -eq 'azure' -and $env:AZURE_SIGNING_PUBLISHER) { $config.bundle.publisher = $env:AZURE_SIGNING_PUBLISHER }
+            $file = Join-Path $env:RUNNER_TEMP 'tauri.sign.json'
+            $config | ConvertTo-Json -Depth 6 | Set-Content -Path $file -Encoding utf8NoBOM
+            "TAURI_SIGN_CONFIG=$file" >> $env:GITHUB_ENV
+          }
+
+      # Signs a throwaway file with Azure before the long build, with everything
+      # SignTool has to say. A problem with the secrets, the role or the names
+      # shows here in a minute, on a pull request too. The file is not kept.
+      - name: Check that Azure signing works
+        if: env.AZURE_READY == 'true'
+        shell: pwsh
+        env:
+          SIGN_WITH: azure
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SIGNING_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+        run: |
+          # Something small of our own to sign: an empty library, made here
+          $probe = Join-Path $env:RUNNER_TEMP 'signing-check.dll'
+          try { Add-Type -TypeDefinition 'public class SurfArrSigningCheck {}' -OutputAssembly $probe -OutputType Library }
+          catch { Copy-Item (Join-Path $env:SystemRoot 'System32\where.exe') $probe -Force }
+          ./player/scripts/sign.ps1 $probe
+          $sig = Get-AuthenticodeSignature -LiteralPath $probe
+          $by = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { 'nobody' }
+          Remove-Item -LiteralPath $probe
+          "Azure signing works. Signature: $($sig.Status), by $by"
+          if ($sig.Status -ne 'Valid') { throw "Azure signed the test file but Windows says the signature is $($sig.Status)" }
+          # Compared without spaces or capitals: "So So Games" is fine for "SOSO GAMES LLC"
+          $squash = { param($t) ($t -replace '\s', '').ToLowerInvariant() }
+          if ($env:AZURE_SIGNING_PUBLISHER -and -not (& $squash $by).Contains((& $squash $env:AZURE_SIGNING_PUBLISHER))) { throw "The certificate is for $by. AZURE_SIGNING_PUBLISHER says $env:AZURE_SIGNING_PUBLISHER: change the variable to the name on the certificate." }
+          "Azure signing: **works**, as $by`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Keep Rust builds between runs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: player/src-tauri -> target
+
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/player-v')
+        shell: pwsh
+        run: |
+          $version = (Get-Content player/package.json -Raw | ConvertFrom-Json).version
+          if ("player-v$version" -ne $env:GITHUB_REF_NAME) {
+            throw "The tag is $env:GITHUB_REF_NAME but player/package.json says $version"
+          }
+
+      - name: Install
+        working-directory: player
+        run: |
+          npm install --no-audit --no-fund
+          npm run vendor
 
       - name: Build
         working-directory: player
@@ -165,6 +216,13 @@ jobs:
           if ($env:TAURI_SIGN_CONFIG) { npx tauri build --config $env:TAURI_SIGN_CONFIG } else { npx tauri build }
           if ($LASTEXITCODE -ne 0) { throw "The build failed" }
 
+      - name: What signing said
+        if: failure() && env.SIGN_WITH == 'azure'
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'signing.log'
+          if (Test-Path $log) { Get-Content $log } else { 'The signing script wrote nothing' }
+
       - name: Check what was built
         shell: pwsh
         env:
@@ -178,13 +236,14 @@ jobs:
           7z x $installer.FullName "-o$unpacked" -y | Out-Null
           $app = Get-ChildItem -Path $unpacked -Recurse -Filter surfarr-player.exe | Select-Object -First 1
           if (-not $app) { throw 'The app is not inside the installer' }
+          $squash = { param($t) ($t -replace '\s', '').ToLowerInvariant() }
           foreach ($file in $installer, $app) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
             $by = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { 'nobody' }
             "{0}  {1:N1} MB  signature: {2}, by {3}" -f $file.Name, ($file.Length / 1MB), $sig.Status, $by
             if ($env:SIGN_WITH -in 'pfx', 'azure' -and $sig.Status -ne 'Valid') { throw "$($file.Name) should be signed and trusted, but its signature is $($sig.Status)" }
             if ($env:SIGN_WITH -eq 'selftest' -and -not $sig.SignerCertificate) { throw "$($file.Name) was not signed: the signing steps did not run" }
-            if ($env:SIGN_WITH -eq 'azure' -and $env:AZURE_SIGNING_PUBLISHER -and $by -notmatch [regex]::Escape($env:AZURE_SIGNING_PUBLISHER)) { throw "$($file.Name) is signed by $by, not $env:AZURE_SIGNING_PUBLISHER" }
+            if ($env:SIGN_WITH -eq 'azure' -and $env:AZURE_SIGNING_PUBLISHER -and -not (& $squash $by).Contains((& $squash $env:AZURE_SIGNING_PUBLISHER))) { throw "$($file.Name) is signed by $by, not $env:AZURE_SIGNING_PUBLISHER" }
           }
           "INSTALLER=$($installer.FullName)" >> $env:GITHUB_ENV
           "### SurfArr Player`n`nSigned with: **$env:SIGN_WITH**" >> $env:GITHUB_STEP_SUMMARY
