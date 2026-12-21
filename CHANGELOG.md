@@ -4,6 +4,9 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+### Changed
+- The SurfArr logo is the icon of all three apps: the Windows installer and window, the Android launcher (an adaptive icon, so it fits every launcher's shape) and Android TV banner, and the iPhone and iPad home screen. `branding/make-icons.py` makes them all from `branding/logo-square-512.png`. Windows 1.0.2, Android 1.0.2, iOS 1.0.1.
+
 ## [2.1.19]
 
 ### Added
