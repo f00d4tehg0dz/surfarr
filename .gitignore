@@ -54,3 +54,4 @@ Thumbs.db
 # Local run logs from the helper .cmd scripts
 docker/last-build.log
 docker/stream-sample.ts
+player/src-tauri/Cargo.lock
