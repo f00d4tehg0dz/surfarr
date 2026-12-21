@@ -1,7 +1,7 @@
 //! Turning what someone typed into a tuner's base address.
 
 /// The port SurfArr listens on unless told otherwise.
-pub const DEFAULT_PORT: u16 = 5004;
+pub const DEFAULT_PORT: u16 = 8888;
 
 /// A tuner's address, split into what the relay needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,7 +30,7 @@ impl Base {
     }
 }
 
-/// Reads `192.168.1.50`, `nas.local:5004`, `http://192.168.1.50:5004/` and
+/// Reads `192.168.1.50`, `nas.local:8888`, `http://192.168.1.50:8888/` and
 /// the like. Only plain http: a tuner on the home network. `None` when it is
 /// not an address.
 pub fn parse_base(input: &str) -> Option<Base> {
@@ -107,14 +107,15 @@ mod tests {
 
     #[test]
     fn every_way_an_address_gets_typed() {
-        assert_eq!(parse_base("192.168.1.50"), base("192.168.1.50", 5004));
+        assert_eq!(parse_base("192.168.1.50"), base("192.168.1.50", 8888));
         assert_eq!(parse_base("  192.168.1.50:5004 "), base("192.168.1.50", 5004));
         assert_eq!(parse_base("http://192.168.1.50:8080"), base("192.168.1.50", 8080));
         assert_eq!(parse_base("HTTP://NAS.local:5004/"), base("nas.local", 5004));
         assert_eq!(parse_base("http://192.168.50.223:5004/lineup.json?x=1"), base("192.168.50.223", 5004));
-        assert_eq!(parse_base("surfarr"), base("surfarr", 5004));
+        assert_eq!(parse_base("surfarr"), base("surfarr", 8888));
         assert_eq!(parse_base("[fe80::1]:5004"), base("fe80::1", 5004));
-        assert_eq!(parse_base("http://[::1]"), base("::1", 5004));
+        assert_eq!(parse_base("http://[::1]"), base("::1", 8888));
+        assert_eq!(parse_base("192.168.1.20:80"), base("192.168.1.20", 80), "a real HDHomeRun");
     }
 
     #[test]
@@ -132,8 +133,8 @@ mod tests {
     #[test]
     fn written_back_out() {
         let b = parse_base("192.168.1.50").unwrap();
-        assert_eq!(b.url(), "http://192.168.1.50:5004");
-        assert_eq!(b.authority(), "192.168.1.50:5004");
+        assert_eq!(b.url(), "http://192.168.1.50:8888");
+        assert_eq!(b.authority(), "192.168.1.50:8888");
         let v6 = parse_base("[fe80::1]:6000").unwrap();
         assert_eq!(v6.url(), "http://[fe80::1]:6000");
         assert_eq!(v6.authority(), "[fe80::1]:6000");

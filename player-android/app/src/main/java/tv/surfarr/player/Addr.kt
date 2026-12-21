@@ -10,7 +10,7 @@ data class Base(val host: String, val port: Int) {
 
 object Addr {
     /** The port SurfArr listens on unless told otherwise. */
-    const val DEFAULT_PORT = 5004
+    const val DEFAULT_PORT = 8888
 
     private fun parsePort(text: String): Int? {
         if (text.isEmpty() || text.length > 5 || !text.all { it in '0'..'9' }) return null
@@ -19,7 +19,7 @@ object Addr {
     }
 
     /**
-     * Reads `192.168.1.50`, `nas.local:5004`, `http://192.168.1.50:5004/` and
+     * Reads `192.168.1.50`, `nas.local:8888`, `http://192.168.1.50:8888/` and
      * the like. Only plain http: a tuner on the home network. Null when it is
      * not an address.
      */

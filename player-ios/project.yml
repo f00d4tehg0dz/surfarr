@@ -1,0 +1,75 @@
+# The Xcode project is made from this file with XcodeGen, so there is no
+# .xcodeproj to keep in step by hand:
+#   brew install xcodegen
+#   xcodegen generate        (in player-ios/), then open SurfArrPlayer.xcodeproj
+name: SurfArrPlayer
+options:
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+packages:
+  SurfArrCore:
+    path: SurfArrCore
+targets:
+  SurfArrPlayer:
+    type: application
+    platform: iOS
+    sources:
+      - path: SurfArrPlayer
+    dependencies:
+      - package: SurfArrCore
+    info:
+      path: SurfArrPlayer/Info.plist
+      properties:
+        CFBundleDisplayName: SurfArr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # Finding the server means asking the addresses on the home network
+        NSLocalNetworkUsageDescription: SurfArr Player looks for your SurfArr server on your home network.
+        # A server at home speaks plain http, at an address or a name of its own
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        ITSAppUsesNonExemptEncryption: false
+    # Who signs it, and as what, comes from Signing.xcconfig (the workflow
+    # writes its own when it signs a release)
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SURFARR_BUNDLE_ID)
+        DEVELOPMENT_TEAM: $(SURFARR_TEAM_ID)
+        CODE_SIGN_STYLE: $(SURFARR_SIGN_STYLE)
+        CODE_SIGN_IDENTITY: $(SURFARR_SIGN_IDENTITY)
+        PROVISIONING_PROFILE_SPECIFIER: $(SURFARR_PROFILE)
+        PRODUCT_NAME: SurfArr
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SWIFT_VERSION: "5.0"
+        ENABLE_PREVIEWS: NO
+schemes:
+  SurfArrPlayer:
+    build:
+      targets:
+        SurfArrPlayer: all
+    run:
+      config: Debug
+    archive:
+      config: Release

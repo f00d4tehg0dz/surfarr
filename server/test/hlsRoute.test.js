@@ -113,6 +113,16 @@ test('a player reads the channel as HLS, through the join between videos', { ski
   assert.match(one.headers.get('content-type'), /^video\/mp2t/i);
   assert.equal((await fetch(`${base}/hls/s/${m[1]}/99999.ts`)).status, 404);
 
+  // Done with it: the viewing goes, and its tuner with it
+  const second = await fetch(`${base}/hls/ch-80s.m3u8`);
+  const id = /s\/([0-9a-f]{24})\//.exec(await second.text())[1];
+  const hls = require('../src/streaming/hls');
+  assert.ok(hls.sessions.has(id));
+  assert.equal((await fetch(`${base}/hls/s/${id}`, { method: 'DELETE' })).status, 204);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(hls.sessions.get(id).ended, 'stopped');
+  assert.equal((await fetch(`${base}/hls/s/0123456789abcdef01234567`, { method: 'DELETE' })).status, 204, 'an unknown one is no error');
+
   const out = path.join(dir, 'played.ts');
   const r = await new Promise((resolve) => {
     let err = '';

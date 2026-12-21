@@ -1,0 +1,9 @@
+SurfArrPlayer.xcodeproj/
+SurfArrPlayer/Info.plist
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.ipa
+*.xcarchive
+xcuserdata/

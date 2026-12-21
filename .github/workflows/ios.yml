@@ -1,0 +1,236 @@
+name: iOS Player
+
+# Tests and builds SurfArr Player for iPhone and iPad (the app in player-ios/).
+#
+#   pull request   tests the logic and builds the app. Nothing is published.
+#   push to main   the same.
+#   ios-v* tag     the same, then the .ipa is attached to a release. The tag
+#                  has to match MARKETING_VERSION in player-ios/project.yml.
+#
+# Signing (Settings → Secrets and variables → Actions). It needs a paid Apple
+# Developer account:
+#
+#   secret   IOS_CERTIFICATE            your Apple Distribution certificate with its
+#                                       private key, as a .p12, base64 encoded
+#   secret   IOS_CERTIFICATE_PASSWORD   the .p12's password
+#   secret   IOS_PROVISIONING_PROFILE   a provisioning profile for the app, base64 encoded.
+#                                       Its bundle id and team are the app's.
+#   variable IOS_EXPORT_METHOD          optional: app-store, ad-hoc, enterprise or development.
+#                                       Worked out from the profile when not set.
+#
+# Without them there's an unsigned .ipa, which a sideloading tool (AltStore,
+# Sideloadly) signs with your own Apple ID when it installs it.
+#
+# Making them, once: in Keychain Access, export the "Apple Distribution: …"
+# certificate as a .p12. On developer.apple.com (Certificates, Identifiers &
+# Profiles) register the bundle id (tv.surfarr.player, or one of your own),
+# make a profile for it (Ad Hoc for phones you list, App Store for TestFlight),
+# and download it. Then base64 each file: `base64 -i file | pbcopy`.
+
+on:
+  push:
+    branches: [main]
+    tags: ['ios-v*']
+    paths: ['player-ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['player-ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, build and sign
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: player-ios
+    env:
+      SIGNED: ${{ secrets.IOS_CERTIFICATE != '' && secrets.IOS_CERTIFICATE_PASSWORD != '' && secrets.IOS_PROVISIONING_PROFILE != '' && 'yes' || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test the logic
+        working-directory: player-ios/SurfArrCore
+        run: swift test
+
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        run: |
+          version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)".*/\1/p' project.yml)
+          if [ "ios-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME but project.yml says $version"
+            exit 1
+          fi
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for the simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project SurfArrPlayer.xcodeproj -scheme SurfArrPlayer -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-sim" \
+            CODE_SIGNING_ALLOWED=NO build | tail -n 40
+
+      - name: Get the signing ready
+        if: env.SIGNED == 'yes'
+        env:
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          IOS_EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD }}
+        run: |
+          set -e
+          echo "$IOS_CERTIFICATE" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          echo "$IOS_PROVISIONING_PROFILE" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+
+          # A keychain of its own for this run, gone with the runner
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$IOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychain -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(.*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "No signing identity in IOS_CERTIFICATE: it needs the private key with it"; exit 1; }
+
+          # What the profile says: its name, team, bundle id, and what kind it is
+          security cms -D -i "$RUNNER_TEMP/app.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+          read_profile() { /usr/libexec/PlistBuddy -c "Print $1" "$RUNNER_TEMP/profile.plist" 2>/dev/null || true; }
+          uuid=$(read_profile :UUID)
+          name=$(read_profile :Name)
+          team=$(read_profile :TeamIdentifier:0)
+          appid=$(read_profile :Entitlements:application-identifier)
+          bundle="${appid#"$team".}"
+          if [ -n "$IOS_EXPORT_METHOD" ]; then
+            method="$IOS_EXPORT_METHOD"
+          elif [ "$(read_profile :ProvisionsAllDevices)" = "true" ]; then
+            method=enterprise
+          elif [ -n "$(read_profile :ProvisionedDevices)" ]; then
+            [ "$(read_profile :Entitlements:get-task-allow)" = "true" ] && method=development || method=ad-hoc
+          else
+            method=app-store
+          fi
+          case "$bundle" in *'*'*) echo "The profile is for $appid, a wildcard. It has to be for the app's own bundle id."; exit 1;; esac
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/app.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+          echo "Signing as: $identity"
+          echo "Profile: $name ($method), team $team, bundle id $bundle"
+
+          # The app target's signing (see Signing.xcconfig)
+          {
+            echo "SURFARR_BUNDLE_ID = $bundle"
+            echo "SURFARR_TEAM_ID = $team"
+            echo "SURFARR_SIGN_STYLE = Manual"
+            echo "SURFARR_SIGN_IDENTITY = $identity"
+            echo "SURFARR_PROFILE = $name"
+          } > Signing.xcconfig
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>$method</string>
+            <key>teamID</key><string>$team</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>$identity</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$bundle</key><string>$name</string></dict>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          echo "IOS_METHOD=$method" >> "$GITHUB_ENV"
+
+      - name: Build the app (signed)
+        if: env.SIGNED == 'yes'
+        run: |
+          set -o pipefail
+          xcodebuild -project SurfArrPlayer.xcodeproj -scheme SurfArrPlayer -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            -archivePath "$RUNNER_TEMP/SurfArr.xcarchive" archive | tail -n 40
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/SurfArr.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" | tail -n 20
+          ls "$RUNNER_TEMP/export"
+
+      - name: Build the app (unsigned)
+        if: env.SIGNED != 'yes'
+        run: |
+          set -o pipefail
+          xcodebuild -project SurfArrPlayer.xcodeproj -scheme SurfArrPlayer -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build | tail -n 40
+          app=$(find "$RUNNER_TEMP/dd/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -1)
+          [ -n "$app" ] || { echo "No app was built"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/export/Payload"
+          cp -R "$app" "$RUNNER_TEMP/export/Payload/"
+          (cd "$RUNNER_TEMP/export" && zip -qry SurfArr.ipa Payload && rm -rf Payload)
+
+      - name: Check what was built
+        run: |
+          version=$(sed -n 's/.*MARKETING_VERSION: "\(.*\)".*/\1/p' project.yml)
+          ipa=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1)
+          [ -n "$ipa" ] || { echo "No .ipa was made"; exit 1; }
+          kind=$([ "$SIGNED" = yes ] && echo "$IOS_METHOD" || echo unsigned)
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          cp "$ipa" "$out/SurfArr-Player-$version-$kind.ipa"
+          rm -rf "$RUNNER_TEMP/check" && mkdir "$RUNNER_TEMP/check" && unzip -q "$ipa" -d "$RUNNER_TEMP/check"
+          app=$(ls -d "$RUNNER_TEMP"/check/Payload/*.app | head -1)
+          echo "$(basename "$ipa")  $(du -h "$ipa" | cut -f1)  $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist") $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")"
+          if [ "$SIGNED" = yes ]; then
+            codesign --verify --deep --strict "$app"
+            codesign -dvv "$app" 2>&1 | grep -E '^Authority=' | head -1
+          fi
+          echo "OUT=$out" >> "$GITHUB_ENV"
+          echo "KIND=$kind" >> "$GITHUB_ENV"
+          printf '### SurfArr Player for iPhone and iPad\n\nBuilt: %s\n' "$kind" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: surfarr-player-ios-${{ env.KIND }}
+          path: ${{ env.OUT }}/*
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#ios-v}"
+          if [ "$KIND" = unsigned ]; then
+            how="This build is not signed: install it with a sideloading tool (AltStore, Sideloadly), which signs it with your Apple ID."
+          else
+            how="Signed ($KIND)."
+          fi
+          notes="SurfArr Player $version for iPhone and iPad (iOS 16 and newer). It finds your SurfArr server on the network and plays its channels.
+
+          $how
+
+          Needs SurfArr 2.1.19 or newer: the app plays SurfArr's channels as HLS (/hls/<channel>.m3u8)."
+          # --latest=false: the newest release of the repository stays the server's
+          gh release create "$GITHUB_REF_NAME" "$OUT"/* --title "SurfArr Player $version for iPhone and iPad" --notes "$notes" --latest=false
+
+      - name: Forget the signing
+        if: always() && env.SIGNED == 'yes'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/cert.p12" "$RUNNER_TEMP/app.mobileprovision"

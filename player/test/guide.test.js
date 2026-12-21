@@ -30,6 +30,20 @@ test('a tuner lineup becomes channels in number order, reached through the relay
   for (const junk of [null, undefined, {}, 'x', 42]) assert.deepEqual(G.parseLineup(junk, RELAY), []);
 });
 
+test("SurfArr's own streams are asked for with their clock kept running across videos", () => {
+  const lineup = G.parseLineup([
+    { GuideNumber: '12', GuideName: '80s Shows', URL: 'http://192.168.1.50:8888/stream/ch-80s-shows' },
+    { GuideNumber: '13', GuideName: 'Already asked', URL: 'http://192.168.1.50:8888/stream/ch-x?format=mp4' },
+    { GuideNumber: '5', GuideName: 'HDHomeRun', URL: 'http://192.168.1.20/auto/v5' },
+  ], RELAY);
+  assert.deepEqual(lineup.map((c) => c.url), [
+    `${RELAY}/auto/v5`,
+    `${RELAY}/stream/ch-80s-shows?timeline=continuous`,
+    `${RELAY}/stream/ch-x?format=mp4`,
+  ]);
+  assert.equal(lineup[1].path, '/stream/ch-80s-shows', 'the path itself stays as the lineup has it');
+});
+
 test('guide times are read in their own time zone', () => {
   assert.equal(G.parseTime('20261220203000 +0000'), Date.UTC(2026, 11, 20, 20, 30, 0));
   assert.equal(G.parseTime('20261220153000 -0500'), Date.UTC(2026, 11, 20, 20, 30, 0));

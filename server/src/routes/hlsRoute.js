@@ -3,6 +3,7 @@
 // GET /hls/<channel>.m3u8            a channel as HLS (see streaming/hls.js)
 // GET /hls/s/<session>/live.m3u8     the pieces so far
 // GET /hls/s/<session>/<n>.ts        one piece
+// DELETE /hls/s/<session>            the player is done: let go of the tuner now
 
 const express = require('express');
 const router = express.Router();
@@ -60,6 +61,13 @@ function find(req, res) {
   session.lastAsked = Date.now();
   return session;
 }
+
+router.delete('/s/:session', (req, res) => {
+  const id = req.params.session;
+  const session = SESSION_RE.test(id) ? hls.sessions.get(id) : null;
+  if (session) session.sink.destroy();
+  res.status(204).end();
+});
 
 router.get('/s/:session/live.m3u8', (req, res) => {
   const session = find(req, res);

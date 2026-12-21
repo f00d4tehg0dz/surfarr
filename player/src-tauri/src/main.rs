@@ -47,7 +47,7 @@ async fn discover() -> Vec<TunerInfo> {
 #[tauri::command]
 fn connect(state: State<'_, AppState>, address: String) -> Result<Connection, String> {
     let base = addr::parse_base(&address)
-        .ok_or_else(|| "That doesn't look like a tuner address. Try something like 192.168.1.50:5004".to_string())?;
+        .ok_or_else(|| "That doesn't look like a tuner address. Try something like 192.168.1.50:8888".to_string())?;
     let base_url = base.url();
     state.relay.set_target(base);
     Ok(Connection { base_url, relay_url: state.relay.base_url() })

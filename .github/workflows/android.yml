@@ -91,7 +91,12 @@ jobs:
           aab=$(ls app/build/outputs/bundle/release/*.aab | head -1)
           [ -n "$apk" ] && [ -n "$aab" ] || { echo "No APK or bundle was built"; exit 1; }
           apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          signer=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate DN: //p')
+          signer=$("$apksigner" verify --print-certs "$apk" 2>&1 | grep -m1 'certificate DN' | sed 's/.*certificate DN: //' || true)
+          if [ -z "$signer" ]; then
+            echo "The APK's signature doesn't check out:"
+            "$apksigner" verify --verbose --print-certs "$apk" || true
+            exit 1
+          fi
           echo "$(basename "$apk")  $(du -h "$apk" | cut -f1)  signed by: $signer"
           if [ "$SIGNED" = yes ] && echo "$signer" | grep -q "CN=Android Debug"; then
             echo "The signing secrets are set, but the APK was signed with the debug key"
