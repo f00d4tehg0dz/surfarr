@@ -3,7 +3,8 @@ name: Android Player
 # Tests and builds SurfArr Player for Android phones, tablets and Android TV
 # (the app in player-android/).
 #
-#   pull request      tests and builds. Nothing is published.
+#   pull request      tests and builds, then plays a channel on an Android
+#                     emulator against a stand-in SurfArr. Nothing is published.
 #   push to main      the same.
 #   android-v* tag    the same, then the APK and the Play Store bundle are
 #                     attached to a release. The tag has to match versionName
@@ -127,3 +128,56 @@ jobs:
           Needs SurfArr 2.1.19 or newer for unbroken playback from one video to the next."
           # --latest=false: the newest release of the repository stays the server's
           gh release create "$GITHUB_REF_NAME" "$OUT"/* --title "SurfArr Player $version for Android" --notes "$notes" --latest=false
+
+  emulator:
+    name: Play a channel on an emulator
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: surfarr-player-android-*
+          path: ${{ runner.temp }}/app
+          merge-multiple: true
+
+      - name: Let the emulator use the processor's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Start a stand-in SurfArr
+        run: |
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          nohup node player-android/ci/standin.js 8888 > "$RUNNER_TEMP/standin.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8888/discover.json > /dev/null && break; sleep 1; done
+          curl -sf localhost:8888/lineup.json
+
+      - name: Play it
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash player-android/ci/emulator-check.sh "$(ls ${{ runner.temp }}/app/*.apk | head -1)"
+
+      - name: What the stand-in saw
+        if: always()
+        run: cat "$RUNNER_TEMP/standin.log" || true
+
+      - name: Keep the emulator's log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-logcat
+          path: ${{ runner.temp }}/logcat.txt
+          if-no-files-found: ignore

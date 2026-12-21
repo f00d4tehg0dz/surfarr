@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The player keeps the phone and the Wi-Fi awake while a channel plays
+         (setWakeMode in MainActivity). Without this it crashes on the first tune. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Phones, tablets and Android TV: neither a touch screen nor a TV is required -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
