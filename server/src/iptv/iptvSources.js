@@ -18,7 +18,9 @@
 //     "include": ["rai1.it", "Rai 2"],             // optional: only these channels
 //     "epgMap": { "name:rai-1": "Rai1.it" },       // optional: guide channel picked by hand
 //     "profile": "transcode",                      // optional: stream profile for the source
-//     "profiles": { "name:rai-1": "proxy" }        // optional: …and for single channels
+//     "profiles": { "name:rai-1": "proxy" },       // optional: …and for single channels
+//     "removeFromNames": ["USA", "HD"],            // optional: taken out of every channel's name
+//     "names": { "name:rai-1": "Rai Uno" }         // optional: a channel's name, set by hand
 //   }
 //
 // A channel finds its guide by tvg-id, then by its exact name, then by its
@@ -51,6 +53,8 @@ const MAX_GUIDES = 5; // guide files per source
 const MAX_MAP = 5000;
 const PREVIEW_MAX = 5000; // most channels sent to the dashboard for picking
 const MAX_INCLUDE = 5000;
+const MAX_REMOVE = 20; // bits of text taken out of every name
+const MAX_NAME = 80;
 const USER_AGENT = 'SurfArr (+https://github.com/f00d4tehg0dz/surfarr)';
 
 // Guide data lives in memory only: it is short-lived and re-read on every
@@ -66,6 +70,42 @@ const lastErrors = new Map();
 
 const isHttp = (s) => /^https?:\/\//i.test(String(s || ''));
 const lower = (s) => String(s || '').trim().toLowerCase();
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// What is left at the ends of a name once a country tag is taken out:
+// "USA- FXX" → "- FXX", "[USA] CNN" → "[] CNN"
+const SEPARATORS = /^[\s\-|:•·_/,.✦★⭐►▶»]+|[\s\-|:•·_/,.✦★⭐►▶«]+$/gu;
+
+/**
+ * A channel name with each bit of `remove` taken off its front or its end,
+ * where it stands as a word of its own (any case), and the separators left
+ * behind tidied away. "USA- FXX" with ["USA"] → "FXX". Only the ends, so
+ * "USA- USA Network" keeps the channel's own name. A name that would be
+ * left empty stays as it was.
+ */
+function cleanName(name, remove) {
+  const original = String(name || '');
+  if (!remove || !remove.length) return original;
+  let out = original;
+  for (const text of remove) {
+    if (!text) continue;
+    const t = escapeRe(text);
+    out = out
+      .replace(SEPARATORS, '')
+      .replace(new RegExp(`^[\\s\\[(]*${t}(?:[\\])]|(?=$|[^\\p{L}\\p{N}]))`, 'iu'), '')
+      .replace(SEPARATORS, '')
+      .replace(new RegExp(`(^|[^\\p{L}\\p{N}])[\\[(]?${t}[\\])]?\\s*$`, 'iu'), '$1')
+      .replace(SEPARATORS, '');
+  }
+  out = out.replace(/\s{2,}/g, ' ').trim();
+  return out || original;
+}
+
+/** The name a channel goes by: set by hand, else the playlist's with the source's removals. */
+function displayName(src, key, playlistName) {
+  const own = src.names && src.names[key];
+  return (own && own.trim()) || cleanName(playlistName, src.removeFromNames);
+}
 
 /** Every IPTV source file in the plugins folder. */
 function loadSources(dir = config.pluginsDir) {
@@ -107,6 +147,8 @@ function loadSources(dir = config.pluginsDir) {
       offset: num(cfg.numberOffset),
       keep: cfg.keepNumbers === true,
       group: typeof cfg.group === 'string' ? cfg.group.trim() : '',
+      removeFromNames: Array.isArray(cfg.removeFromNames) ? cfg.removeFromNames.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()).slice(0, MAX_REMOVE) : [],
+      names: Object.fromEntries(Object.entries(strings(cfg.names)).filter(([, v]) => v).map(([k, v]) => [k, v.slice(0, MAX_NAME)])),
       include,
       enabled: cfg.enabled !== false,
     });
@@ -272,7 +314,20 @@ async function refresh(db, opts = {}) {
       console.warn(`[IPTV] ${src.name}: could not read the playlist (${err.message})${(prev.channels || []).length ? ' — keeping the channels from last time' : ''}`);
     }
 
-    const carried = (db.data.iptv[src.id] || prev).channels || [];
+    // Names: the source's rules apply to what was just read and to what was
+    // kept from last time alike, so changing them needs no fresh read
+    const kept = db.data.iptv[src.id];
+    if (kept && Array.isArray(kept.channels)) {
+      for (const c of kept.channels) {
+        const playlistName = c.sourceName || c.name;
+        c.name = displayName(src, c.key, playlistName);
+        if (c.name !== playlistName) c.sourceName = playlistName;
+        else delete c.sourceName;
+      }
+    }
+
+    // The guide is matched on the playlist's own names, which is what guides go by
+    const carried = ((db.data.iptv[src.id] || prev).channels || []).map((c) => (c.sourceName ? { ...c, name: c.sourceName } : c));
     if (src.epgs.length && carried.length) {
       const now = Date.now();
       const r = await readGuides(src.epgs, carried, src.epgMap, opts, { fromMs: now - 3600000, toMs: now + GUIDE_HOURS * 3600000 });
@@ -456,6 +511,25 @@ function normalizeConfig(input) {
     if (Object.keys(per).length > MAX_MAP) fail(`"profiles" can hold at most ${MAX_MAP} channels`);
     if (Object.keys(per).length) out.profiles = per;
   }
+  // Names: text taken out of every channel's name, and names set by hand
+  if (has(input.removeFromNames)) {
+    const list = typeof input.removeFromNames === 'string' ? input.removeFromNames.split(',') : input.removeFromNames;
+    if (!Array.isArray(list)) fail('"removeFromNames" must be a list of words, like ["USA", "HD"]');
+    const words = [...new Set(list.filter((v) => typeof v === 'string').map((v) => v.trim()).filter(Boolean))];
+    if (words.length > MAX_REMOVE) fail(`"removeFromNames" can hold at most ${MAX_REMOVE} words`);
+    if (words.some((w) => w.length > 40 || /[\r\n\0]/.test(w))) fail('A word to take out of the names is too long');
+    if (words.length) out.removeFromNames = words;
+  }
+  if (has(input.names)) {
+    if (typeof input.names !== 'object' || Array.isArray(input.names)) fail('"names" must be an object like { "name:my-channel": "My Channel" }');
+    const names = {};
+    for (const [k, v] of Object.entries(input.names)) {
+      if (typeof v !== 'string' || !/^(id|name):.{1,240}$/.test(k) || /[\r\n\0]/.test(k + v)) fail('"names" has an entry that is not a channel key and a name');
+      if (v.trim()) names[k] = v.trim().slice(0, MAX_NAME);
+    }
+    if (Object.keys(names).length > MAX_MAP) fail(`"names" can hold at most ${MAX_MAP} channels`);
+    if (Object.keys(names).length) out.names = names;
+  }
   if (input.enabled === false) out.enabled = false;
   return out;
 }
@@ -507,7 +581,8 @@ async function preview(input, opts = {}) {
     groups: [...groups.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     channels: all.slice(0, PREVIEW_MAX).map((c) => ({
       key: c.key,
-      name: c.name,
+      name: displayName({ names: cfg.names, removeFromNames: cfg.removeFromNames }, c.key, c.name),
+      ...(displayName({ names: cfg.names, removeFromNames: cfg.removeFromNames }, c.key, c.name) !== c.name ? { sourceName: c.name } : {}),
       tvgId: c.tvgId || '',
       logo: /^https?:\/\//i.test(c.logo) ? c.logo : '',
       group: c.group || '',
@@ -553,7 +628,7 @@ function deleteSource(id, opts = {}) {
   return true;
 }
 
-const CONFIG_KEYS = ['name', 'iptv', 'epg', 'channelNumberStart', 'numberOffset', 'keepNumbers', 'group', 'include', 'epgMap', 'profile', 'profiles', 'enabled'];
+const CONFIG_KEYS = ['name', 'iptv', 'epg', 'channelNumberStart', 'numberOffset', 'keepNumbers', 'group', 'include', 'epgMap', 'profile', 'profiles', 'removeFromNames', 'names', 'enabled'];
 
 /** Every source with how its last read went, for the dashboard. */
 function listSources(db, opts = {}) {
@@ -605,6 +680,9 @@ function sourceChannels(db, id, opts = {}) {
       return {
         key: c.key,
         name: c.name,
+        // The playlist's own name, when the source's rules or a name set by hand changed it
+        ...(c.sourceName ? { sourceName: c.sourceName } : {}),
+        renamed: Object.prototype.hasOwnProperty.call(src.names, c.key) ? src.names[c.key] : undefined,
         tvgId: c.tvgId || '',
         channelNumber: c.channelNumber,
         logo: c.logo || '',
@@ -659,6 +737,7 @@ module.exports = {
   sourceChannels,
   searchGuide,
   normalizeConfig,
+  cleanName,
   preview,
   saveSource,
   deleteSource,

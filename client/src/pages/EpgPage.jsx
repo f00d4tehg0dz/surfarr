@@ -7,6 +7,7 @@ import Icon from '../components/shared/Icon';
 import Clock from '../components/shared/Clock';
 import { fmtMins, progress } from '../components/shared/thumb';
 import SourcePlayer from '../components/player/SourcePlayer';
+import useDisplayStore from '../store/useDisplayStore';
 
 function useEpgXml() {
   return useQuery({
@@ -25,6 +26,8 @@ export default function EpgPage() {
   const { data: nowPlayingList } = useNowPlaying();
   const [selected, setSelected] = useState(null);
   const [showPreview, setShowPreview] = useState(true);
+  const crt = useDisplayStore((s) => s.crt);
+  const toggleCrt = useDisplayStore((s) => s.toggleCrt);
 
   const nowPlayingMap = useMemo(() => Object.fromEntries((nowPlayingList || []).map((e) => [e.id, e])), [nowPlayingList]);
   const handleSelect = useCallback((channel, program) => { setSelected({ ...channel, currentProgram: program }); setShowPreview(true); }, []);
@@ -57,7 +60,7 @@ export default function EpgPage() {
       {showPreview && active && (
         <div className="shrink-0 border-b border-m3-border bg-m3-surface/40">
           <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_380px]" style={{ maxHeight: '46vh' }}>
-            <div className="relative aspect-video max-h-[46vh] bg-m3-black scanlines">
+            <div className={`relative aspect-video max-h-[46vh] bg-m3-black ${crt ? 'scanlines' : ''}`}>
               {np?.videoId ? (
                 <SourcePlayer
                   key={`${active.id}-${np.videoId}`}
@@ -121,6 +124,9 @@ export default function EpgPage() {
         <Clock className="ml-2 hidden text-sm sm:inline" />
         <span className="flex-1" />
         <span className="hidden font-mono text-[11px] text-m3-muted md:inline">{enabled.length} channels</span>
+        <button className="btn-ghost text-xs" onClick={toggleCrt} aria-pressed={crt} title={crt ? 'Switch the old TV look off' : 'Switch the old TV look on'}>
+          CRT {crt ? 'on' : 'off'}
+        </button>
         <button className="btn-ghost text-xs" onClick={() => setShowPreview((v) => !v)}>
           <Icon name="down" size={14} className={`transition-transform ${showPreview ? 'rotate-180' : ''}`} />
           {showPreview ? 'Hide preview' : 'Show preview'}

@@ -4,6 +4,16 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+## [2.1.20]
+
+### Added
+- **IPTV channel names.** "Take out of channel names" on an IPTV source takes words like a country tag off the front or the end of every channel's name: with `USA`, "USA- FXX" becomes "FXX". Single channels can be renamed in the source's Channels list. The guide still matches on the playlist's own name, and a channel keeps its number. In a source file: `removeFromNames` and `names`.
+- **CRT on/off** in TV mode and the TV guide, and on the surfarr.tv watch page: switch off the old TV set, the scanlines and the static between channels for just the picture. Remembered in the browser.
+
+### Fixed
+- The dashboard's copy buttons (tuner, guide and playlist addresses) copied nothing when the dashboard was opened at `http://<server>:8888`: browsers only offer their clipboard API on https or localhost. They now copy there too, and if a browser still refuses, the address is selected so Ctrl+C copies it.
+- The "on now" ticker in the top bar ran far too fast. It now moves at a steady reading pace, however many channels are in it.
+
 ### Changed
 - The SurfArr logo is the icon of all three apps: the Windows installer and window, the Android launcher (an adaptive icon, so it fits every launcher's shape) and Android TV banner, and the iPhone and iPad home screen. `branding/make-icons.py` makes them all from `branding/logo-square-512.png`. Windows 1.0.2, Android 1.0.2, iOS 1.0.1.
 

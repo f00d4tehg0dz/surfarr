@@ -114,3 +114,26 @@ test('how a guide match is described', () => {
   assert.equal(F.howText('similar'), 'matched by a similar name');
   assert.equal(F.howText('whatever'), '');
 });
+
+test('words to take out of channel names: the form, and back', () => {
+  assert.deepEqual(F.formToConfig({ ...F.EMPTY_FORM, iptv: 'x', removeFromNames: ' USA, HD ,, USA ' }).removeFromNames, ['USA', 'HD']);
+  assert.equal('removeFromNames' in F.formToConfig({ ...F.EMPTY_FORM, iptv: 'x', removeFromNames: ' , ' }), false);
+  assert.equal(F.configToForm({ iptv: 'x', removeFromNames: ['USA', 'HD'] }).removeFromNames, 'USA, HD');
+  assert.equal(F.configToForm({ iptv: 'x' }).removeFromNames, '');
+});
+
+test('names set by hand: kept through an edit of the source, changed in the channel list', () => {
+  const editing = { enabled: true, config: { iptv: 'x', names: { 'name:a': 'A' }, epgMap: { 'name:a': 'A.us' } } };
+  const saved = F.buildSaveConfig({ mode: 'form', form: { ...F.EMPTY_FORM, iptv: 'x' }, preview: { config: { name: 'P' }, truncated: false, total: 1 }, selected: new Set(['name:a']), editing });
+  assert.deepEqual(saved.names, { 'name:a': 'A' });
+
+  const config = { iptv: 'x', names: { 'name:a': 'A', 'name:b': 'B' } };
+  assert.deepEqual(F.applyChannelEdits(config, { name: { 'name:a': '', 'name:c': '  Cee  ', 'name:d': 'D'.repeat(90) } }).names, { 'name:b': 'B', 'name:c': 'Cee', 'name:d': 'D'.repeat(80) });
+  assert.equal('names' in F.applyChannelEdits({ iptv: 'x', names: { 'name:a': 'A' } }, { name: { 'name:a': '' } }), false, 'emptied: no key left');
+});
+
+test('the channel list is searched by the playlist name too', () => {
+  const channels = [{ key: 'name:usa-fxx', name: 'FXX', sourceName: 'USA- FXX', channelNumber: 1001 }];
+  assert.equal(F.filterSourceChannels(channels, 'usa-', 'all').length, 1);
+  assert.equal(F.filterSourceChannels(channels, 'fxx', 'all').length, 1);
+});
