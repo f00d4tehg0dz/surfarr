@@ -1,6 +1,7 @@
 **[SurfArr](Home)**
 
 **Getting started**
+- [Start here](Getting-Started)
 - [Installation](Installation)
 - [Connecting Media Servers](Connecting-Media-Servers)
 

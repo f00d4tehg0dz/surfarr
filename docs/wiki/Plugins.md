@@ -4,6 +4,8 @@ Plugins add channels beyond the built-in lineup. Each one is a YAML list of YouT
 
 ## Installing
 
+![The plugin store in the dashboard](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/dashboard-plugins.jpg)
+
 Open **Plugins** in the dashboard, search, and click **Install**. The channel shows up in your lineup straight away and fills in on the next sync. Installed plugins are stored in `PLUGINS_DIR`, which is on the db volume in Docker, so they survive updates.
 
 ## Making your own

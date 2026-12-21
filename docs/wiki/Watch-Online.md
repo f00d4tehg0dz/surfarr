@@ -4,9 +4,12 @@ You don't need to install anything to try SurfArr. [surfarr.tv](https://surfarr.
 
 ## The watch page
 
+![The watch page on surfarr.tv](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/watch-online.jpg)
+
 - Pick a channel from the guide and it starts mid-episode, wherever the virtual clock is, just like your own install.
 - When an episode ends, the next one starts right away.
 - YouTube and Internet Archive episodes play in the same player.
+- **CRT on/off** in the top bar switches the old TV set and its scanlines off, for just the picture.
 
 ## Chat
 

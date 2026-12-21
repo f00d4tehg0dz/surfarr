@@ -14,7 +14,26 @@
 - **Web dashboard** with a TV guide, a CRT-style TV mode, and add-on channel packs
 - **One Docker container**, with FFmpeg and yt-dlp built in
 
-Just want to watch? Try it in your browser at [surfarr.tv](https://surfarr.tv).
+## Three ways to use it
+
+| | | |
+|---|---|---|
+| **Just watch** | Nothing to install. Open [surfarr.tv/watch](https://surfarr.tv/watch.html) and pick a channel | A click |
+| **Run your own** | One Docker container. Plex, Jellyfin, Emby, IPTV apps and the SurfArr Player apps watch it like a TV tuner. Channels come from the free SurfArr API, already set up | About 10 minutes |
+| **Make it yours** | Add-on channel packs, your own channels from YouTube and archive.org links, IPTV, or [your own API](https://github.com/f00d4tehg0dz/surfarr/wiki/Self-Hosting-the-API) | As long as you like |
+
+New to this? **[Getting started](https://github.com/f00d4tehg0dz/surfarr/wiki/Getting-Started)** walks through all three, step by step, with pictures.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![What's on now, and the addresses for your TV apps](docs/images/dashboard-on-now.jpg) | ![TV Mode](docs/images/dashboard-tv-mode.jpg) |
+| **On Now**: every channel, what's playing, and the tuner addresses to copy | **TV Mode**: a full-screen CRT TV in the browser. Arrow keys change channel |
+| ![The TV guide](docs/images/dashboard-guide.jpg) | ![The plugin store](docs/images/dashboard-plugins.jpg) |
+| **TV Guide**: the next 24 hours on every channel | **Plugins**: channel packs, one click to install |
+| ![Making your own channel](docs/images/dashboard-my-channels.jpg) | ![The watch page on surfarr.tv](docs/images/watch-online.jpg) |
+| **My channels**: paste links, get a channel | **surfarr.tv/watch**: the same channels with nothing to install |
 
 ## Quick start
 
@@ -40,7 +59,7 @@ volumes:
 docker compose up -d
 ```
 
-Open `http://<your-ip>:8888`, give the first sync a minute, then add the tuner in your media server:
+Open `http://<your-ip>:8888`, give the first sync a minute, then add the tuner in your media server. The dashboard's home page has all three addresses with copy buttons:
 
 | | |
 |---|---|
@@ -68,6 +87,7 @@ They need SurfArr 2.1.19 or newer.
 
 The [wiki](https://github.com/f00d4tehg0dz/surfarr/wiki) covers everything else:
 
+- [Getting started](https://github.com/f00d4tehg0dz/surfarr/wiki/Getting-Started): the three ways to use SurfArr, in plain steps with pictures
 - [Installation](https://github.com/f00d4tehg0dz/surfarr/wiki/Installation): Docker, NAS, manual install, and upgrading from RetroArr
 - [Connecting your media server](https://github.com/f00d4tehg0dz/surfarr/wiki/Connecting-Media-Servers)
 - [Configuration](https://github.com/f00d4tehg0dz/surfarr/wiki/Configuration): every environment variable

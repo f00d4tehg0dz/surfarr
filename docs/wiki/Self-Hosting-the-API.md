@@ -18,6 +18,8 @@ SurfArr can read the public API, your API, or **both at once**.
 
 You can also change the list in **Settings → Channel sources**, one address per line. A list saved there replaces `REMOTE_API_URL` until you clear the box.
 
+![Settings → Channel sources](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/dashboard-settings.jpg)
+
 With more than one source:
 
 - Channels from every API are combined into one lineup.
