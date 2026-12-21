@@ -172,7 +172,12 @@ jobs:
         run: |
           $installer = Get-ChildItem player/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
           if (-not $installer) { throw 'No installer was built' }
-          $app = Get-Item player/src-tauri/target/release/surfarr-player.exe
+          # The app as it will be on someone's disk: taken back out of the installer.
+          # (The copy left in the build folder is not the one that was packed.)
+          $unpacked = Join-Path $env:RUNNER_TEMP 'unpacked'
+          7z x $installer.FullName "-o$unpacked" -y | Out-Null
+          $app = Get-ChildItem -Path $unpacked -Recurse -Filter surfarr-player.exe | Select-Object -First 1
+          if (-not $app) { throw 'The app is not inside the installer' }
           foreach ($file in $installer, $app) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
             $by = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { 'nobody' }
