@@ -41,6 +41,9 @@ const FAIL_TTL_MS = 30 * 60 * 1000;
 const MIN_SUCCESS_MS = 8000;
 const MIN_SUCCESS_BYTES = 256 * 1024;
 const MAX_CONSECUTIVE_ERRORS = 5;
+// How far behind the guide a channel may run before it is put back on it.
+// Under this, the next video starts from its beginning.
+const LATE_TOLERANCE_MS = 30 * 1000;
 
 function isRecentlyFailed(videoId) {
   const exp = recentlyFailed.get(videoId);
@@ -128,7 +131,8 @@ async function startChannelStream(channelId, res, opts = {}) {
   // Fallback: virtualClock needs a valid startEpoch and videos with duration > 0.
   // If it returns nothing, fall back to sequential playback so the channel is still
   // watchable even without full metadata.
-  if (!queue.length) {
+  const sequential = !queue.length;
+  if (sequential) {
     const playable = channel.cachedVideos.filter((v) => v && v.id && !v.isDead && !isRecentlyFailed(v.id));
     if (!playable.length) {
       return res.status(503).json({ error: 'No playable videos found. All videos are dead or failed recently.' });
@@ -183,16 +187,54 @@ async function startChannelStream(channelId, res, opts = {}) {
     return true;
   }
 
+  // What goes on air next. The schedule (virtualClock) is asked afresh at
+  // every video, so a session that has been running for hours is still on the
+  // programme the guide shows.
+  //   - Tuning in: the video the clock says is on, from where the clock says.
+  //   - After a video: the next one on the schedule, from its start, as long
+  //     as that is on time or a little late (finding the video takes a few
+  //     seconds, and nobody wants the opening clipped for that).
+  //   - More than LATE_TOLERANCE_MS behind: back onto the clock, mid-video.
+  //     Not on a channel with commercial breaks: breaks take time the guide
+  //     doesn't have, and there the shows are kept whole instead.
+  let previous = null;
+  const cantPlay = (entry) => !entry || !entry.video || entry.video.isDead || isRecentlyFailed(entry.video.id);
+  const after = (entry) => {
+    const pair = virtualClock.getUpcomingQueue(channel, entry.start, 2);
+    return pair.length === 2 && pair[0].video.id === entry.video.id ? pair[1] : null;
+  };
+  function choose() {
+    const now = Date.now();
+    let entry = null;
+    let seek = 0;
+    const successor = previous ? after(previous) : null;
+    if (successor && (now - successor.start <= LATE_TOLERANCE_MS || breaks.wantsBreaks(channel))) {
+      entry = successor;
+    } else {
+      entry = virtualClock.getUpcomingQueue(channel, now, 1)[0] || null;
+      seek = entry ? entry.seekSeconds : 0;
+      if (previous && entry) {
+        console.log(`[Stream] ${channelId}: ${Math.round((now - (successor ? successor.start : now)) / 1000)}s behind the guide, rejoining it at "${entry.video.title || entry.video.id}" ${seek}s in`);
+      }
+      // Not worth finding a video for its last few seconds
+      if (entry && entry.video.duration - seek <= 10) {
+        entry = after(entry);
+        seek = 0;
+      }
+    }
+    for (let skipped = 0; entry && cantPlay(entry) && skipped < 50; skipped++) {
+      entry = after(entry);
+      seek = 0;
+    }
+    if (cantPlay(entry)) return null;
+    previous = entry;
+    return { video: entry.video, seekSeconds: seek, chosenAt: now };
+  }
+
   async function playNext() {
     if (isClosed) return;
 
-    // Refill queue if running low
-    if (queue.length < 3) {
-      const more = playableQueue(channel, 20);
-      queue.push(...more.slice(1)); // skip first (already played or current)
-    }
-
-    const item = queue.shift();
+    const item = sequential ? queue.shift() : choose();
     if (!item) {
       console.warn(`[Stream] ${channelId}: nothing left to play`);
       endStream();
@@ -240,7 +282,12 @@ async function startChannelStream(channelId, res, opts = {}) {
 
     if (isClosed) return;
 
-    const proc = ffmpeg.createStream(resolved, item.seekSeconds || 0, res);
+    // Joining mid-video: the clock has moved on while the video was being found
+    let seek = item.seekSeconds || 0;
+    if (seek > 0 && item.chosenAt) {
+      seek = Math.min(seek + Math.round((Date.now() - item.chosenAt) / 1000), Math.max(0, Math.floor(item.video.duration) - 1));
+    }
+    const proc = ffmpeg.createStream(resolved, seek, res);
     currentProc = proc;
     activeProcs.get(channelId).add(proc);
 

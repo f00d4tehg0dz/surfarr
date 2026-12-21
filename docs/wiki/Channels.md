@@ -2,7 +2,7 @@
 
 ## How the schedule works
 
-Every channel runs on a **virtual clock**. Each day's episode order is built from a seeded shuffle, so the schedule is the same no matter who tunes in or when. Switch to a channel at 8:13 PM and you join whatever started at 8:00, part-way through, just like real TV. When an episode ends, the next one starts right away.
+Every channel runs on a **virtual clock**. A channel plays its whole list through in a shuffled order, then starts again in a new one. The order comes from a seeded shuffle, so the schedule is the same no matter who tunes in or when, and the guide is built from that same schedule. Switch to a channel at 8:13 PM and you join whatever started at 8:00, part-way through, just like real TV. When an episode ends, the next one starts right away.
 
 The XMLTV guide is generated from the same clock and covers the next 24 hours. It's refreshed every hour.
 
@@ -82,5 +82,5 @@ When YouTube reports a video as removed or private, SurfArr marks it dead and sk
 Open any channel in the dashboard to:
 
 - **Turn the channel on or off.** Off channels disappear from the M3U, the guide and your media server.
-- **Shuffle**: mix up the episode order every day.
+- **Shuffle**: mix up the episode order, with a new order each time the channel has played its whole list. Switched off, the list plays in the order it is listed.
 - **Commercial breaks**: play your own commercial clips between episodes. See [Commercials](Commercials).

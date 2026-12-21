@@ -4,6 +4,18 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+## [2.1.18] - 2026-12-21
+
+### Fixed
+- **The guide and the channel disagreed every evening.** The episode order was reshuffled at midnight UTC (7 pm in New York), under a position that was still counted the old way. Every channel cut from the middle of one video to the middle of another, and the guide, laid out with the old order, was wrong from then on. The order now changes only when a channel has played its whole list, at the moment the last video ends, so nothing happens at midnight.
+- **The guide is built from the same schedule the stream plays from.** It follows a channel into its next order as well, where it used to repeat the old one.
+- **A long viewing session stays on the guide.** The stream used to follow a list made when you tuned in. It now asks the schedule at every video: the next one starts from its beginning when it's on time or up to 30 seconds late, and a channel that has fallen further behind (a stall, a slow video) rejoins the guide where it is. Channels with commercial breaks keep their shows whole instead, since breaks take time the guide doesn't have.
+- Tuning in no longer starts a few seconds behind: the time it took to find the video is added to where it starts.
+- **Shuffle switched off did nothing.** The switch was saved and shown but every channel was shuffled anyway. Off now plays the list in the order it is listed.
+
+### Changed
+- What's on each channel changes once when you update, because the order is worked out a new way. Refresh the guide in Plex, Jellyfin or Emby after updating.
+
 ## [2.1.17] - 2026-12-20
 
 ### Fixed

@@ -3,9 +3,8 @@
 // XMLTV EPG generator.
 // Generates a 24-hour lookahead guide for all enabled channels.
 //
-// CRITICAL: Uses the exact same seededShuffle + buildSeed logic as
-// virtualClock.js — they must agree on program order or the guide
-// will show different programs than what's actually playing.
+// The programmes come straight from virtualClock.getSchedule(), the same
+// walk the stream plays from, so the guide and the channel can't disagree.
 //
 // Output format: XMLTV (xmltv.dtd), accepted by Plex, Jellyfin, Emby.
 
@@ -150,30 +149,11 @@ function generateXMLTV(channels, startTime, hoursAhead) {
       continue;
     }
 
-    const validVideos = virtualClock.playableVideos(ch.cachedVideos);
-    if (!validVideos.length) continue;
-
-    // Get the playhead at startTime — same logic as virtualClock
-    const playhead = virtualClock.getPlayheadForChannel(ch, startTime);
-    if (!playhead) continue;
-
-    const { shuffledList, videoIndex, seekSeconds } = playhead;
-
-    // cursor starts at the beginning of the current video (not mid-seek)
-    let cursor = startTime - seekSeconds * 1000;
-    let idx = videoIndex;
-
-    while (cursor < endTime) {
-      const video = shuffledList[idx % shuffledList.length];
-      if (!video || !video.duration) {
-        idx++;
-        continue;
-      }
-
-      const progStart = formatXMLTVDate(cursor);
-      const progEnd = formatXMLTVDate(cursor + video.duration * 1000);
-
-      xml += `  <programme start="${progStart}" stop="${progEnd}" channel="ch${ch.channelNumber}">\n`;
+    // The same schedule the stream plays from (virtualClock), so the guide
+    // can't say one thing while the channel shows another. That includes the
+    // moment a channel has played its whole list and starts again in a new order.
+    for (const { video, start, stop } of virtualClock.getSchedule(ch, startTime, endTime)) {
+      xml += `  <programme start="${formatXMLTVDate(start)}" stop="${formatXMLTVDate(stop)}" channel="ch${ch.channelNumber}">\n`;
       xml += `    <title lang="en">${escapeXml(video.title)}</title>\n`;
       if (video.description) {
         xml += `    <desc lang="en">${escapeXml(video.description)}</desc>\n`;
@@ -181,9 +161,6 @@ function generateXMLTV(channels, startTime, hoursAhead) {
       xml += categoryXml(ch);
       xml += iconXml(thumbFor(video));
       xml += `  </programme>\n`;
-
-      cursor += video.duration * 1000;
-      idx++;
     }
   }
 
