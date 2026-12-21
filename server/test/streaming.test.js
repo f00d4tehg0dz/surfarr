@@ -134,6 +134,123 @@ test('a break clip that is gone is skipped, marked dead and the show goes on', a
   assert.equal(channel.cachedVideos.some((v) => v.isDead), false, 'no programme was blamed for it');
 });
 
+
+// --- staying on the guide ---------------------------------------------------------------
+
+// A viewing session with the clock under the test's control: every video
+// "plays" for as long as it lasts (plus `lagMs`, the seconds lost finding the
+// next one), and what was sent to FFmpeg is recorded with the time and the
+// position it started from.
+async function session(channel, { startAt, videos, lagMs = 0, resolveMs = 0, stallMs = {} }) {
+  const saved = { resolve: ytdlp.resolveYouTubeUrl, create: ffmpeg.createStream, now: Date.now };
+  const clock = require('../src/channels/virtualClock');
+  let now = startAt;
+  Date.now = () => now;
+  const aired = [];
+  const res = fakeResponse();
+  const byId = Object.fromEntries(channel.cachedVideos.map((v) => [v.id, v]));
+  ytdlp.resolveYouTubeUrl = async (id) => {
+    now += resolveMs;
+    return { id };
+  };
+  ffmpeg.createStream = (resolved, seek, out) => {
+    aired.push({ id: resolved.id, seek, at: now, guide: clock.getPlayheadForChannel(channel, now) });
+    const n = aired.length;
+    if (n >= videos) setImmediate(() => out.emit('close'));
+    else {
+      setImmediate(() => {
+        now += (byId[resolved.id].duration - seek) * 1000 + lagMs + (stallMs[n] || 0);
+        out.emit('videoEnd', 0, { bytes: 5e6, elapsedMs: 60000, stderrTail: '' });
+      });
+    }
+    return { kill() {} };
+  };
+  db.data.channels = [channel];
+  const q = quiet();
+  try {
+    const closed = new Promise((r) => res.once('close', r));
+    await streamManager.startChannelStream(channel.id, res);
+    await closed;
+  } finally {
+    q.restore();
+    Object.assign(ytdlp, { resolveYouTubeUrl: saved.resolve });
+    ffmpeg.createStream = saved.create;
+    Date.now = saved.now;
+  }
+  return { aired, log: q.lines };
+}
+const lineup = (id, n = 30) => ({ id, enabled: true, name: id, channelNumber: 12, settings: {}, cachedVideos: Array.from({ length: n }, (_, i) => video(`${id}-v${i}`, 1100 + ((i * 173) % 900))) });
+const evening = Date.UTC(2026, 11, 20, 22, 31, 7); // 5:31 pm in New York: a session that runs across midnight UTC
+
+test('tuning in lands on the video the guide shows, at the second the guide shows', async () => {
+  const ch = lineup('ch-tune');
+  const clock = require('../src/channels/virtualClock');
+  const head = clock.getPlayheadForChannel(ch, evening);
+  assert.ok(head.seekSeconds > 60, 'this moment is well into a video');
+  const { aired } = await session(ch, { startAt: evening, videos: 1 });
+  assert.deepEqual([aired[0].id, aired[0].seek], [head.video.id, head.seekSeconds]);
+  // Finding the video took four seconds: it starts four seconds further in, not behind
+  const slow = await session(ch, { startAt: evening, videos: 1, resolveMs: 4000 });
+  assert.deepEqual([slow.aired[0].id, slow.aired[0].seek], [head.video.id, head.seekSeconds + 4]);
+});
+
+test('a whole evening, across midnight UTC: every video starts when the guide says it does', async () => {
+  const ch = lineup('ch-evening');
+  const clock = require('../src/channels/virtualClock');
+  const guide = clock.getSchedule(ch, evening, evening + 8 * 3600000);
+  const { aired } = await session(ch, { startAt: evening, videos: 16 });
+  assert.ok(aired.at(-1).at > Date.UTC(2026, 11, 21, 2), 'the session ran past midnight UTC');
+  assert.deepEqual(aired.map((a) => a.id), guide.slice(0, 16).map((g) => g.video.id), 'the guide\'s programmes, in the guide\'s order');
+  for (let i = 1; i < aired.length; i++) {
+    assert.equal(aired[i].seek, 0);
+    assert.equal(aired[i].at, guide[i].start, 'on the second');
+  }
+});
+
+test('a few seconds lost between videos never clip the next one, and never add up', async () => {
+  const ch = lineup('ch-lag');
+  // 12 seconds lost at every change of video
+  const { aired, log } = await session(ch, { startAt: evening, videos: 14, lagMs: 12000 });
+  const behind = aired.map((a) => (a.guide.video.id === a.id ? a.guide.seekSeconds - a.seek : null));
+  assert.ok(behind.slice(1).every((b) => b !== null), 'always on the programme the guide shows');
+  assert.ok(Math.max(...behind) <= 42, `never more than the tolerance plus one change behind (${behind.join(', ')})`);
+  const rejoined = aired.filter((a, i) => i > 0 && a.seek > 0);
+  assert.ok(rejoined.length >= 2, 'it catches up by joining a video a little way in, every few videos');
+  assert.ok(rejoined.every((a) => a.seek >= 30 && a.seek <= 45 && a.seek === a.guide.seekSeconds));
+  assert.ok(log.some((l) => /behind the guide, rejoining it/.test(l)));
+  assert.equal(aired.filter((a, i) => i > 0 && a.seek === 0).length >= 9, true, 'most videos still start from their beginning');
+});
+
+test('after a long stall the channel rejoins the guide where it is now', async () => {
+  const ch = lineup('ch-stall');
+  // The third video hangs for 50 minutes (a network drop, a paused player)
+  const { aired } = await session(ch, { startAt: evening, videos: 5, stallMs: { 3: 50 * 60000 } });
+  const back = aired[3];
+  assert.deepEqual([back.id, back.seek], [back.guide.video.id, back.guide.seekSeconds], 'not the video that would have been next 50 minutes ago');
+  assert.ok(back.seek > 0);
+  assert.deepEqual([aired[4].id, aired[4].seek], [aired[4].guide.video.id, 0], 'and from there on it is on time again');
+});
+
+test('a video that will not play is skipped without leaving the guide\'s order', async () => {
+  const ch = lineup('ch-skip');
+  const clock = require('../src/channels/virtualClock');
+  const guide = clock.getSchedule(ch, evening, evening + 4 * 3600000).map((g) => g.video.id);
+  const bad = guide[2];
+  const saved = ytdlp.resolveYouTubeUrl;
+  const { aired } = await (async () => {
+    const run = session(ch, { startAt: evening, videos: 5 });
+    // session() has just put its own resolver in place: wrap it
+    const inner = ytdlp.resolveYouTubeUrl;
+    ytdlp.resolveYouTubeUrl = async (id) => {
+      if (id === bad) throw Object.assign(new Error('Video unavailable'), { permanent: false });
+      return inner(id);
+    };
+    return run;
+  })();
+  ytdlp.resolveYouTubeUrl = saved;
+  assert.deepEqual(aired.map((a) => a.id), [guide[0], guide[1], guide[3], guide[4], guide[5]]);
+});
+
 // --- IPTV relay ---------------------------------------------------------------
 
 let media;

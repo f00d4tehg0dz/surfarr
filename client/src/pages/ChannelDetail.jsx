@@ -100,7 +100,7 @@ export default function ChannelDetail() {
         <section className="panel h-fit p-5">
           <h2 className="eyebrow">Channel settings</h2>
           <div className="mt-2 divide-y divide-m3-borderSubtle">
-            <Switch on={channel.settings?.shuffle} onClick={() => toggle('shuffle')} title="Shuffle" desc="Mix up the episode order every day" />
+            <Switch on={channel.settings?.shuffle} onClick={() => toggle('shuffle')} title="Shuffle" desc="Mix up the episode order. Off plays the list in order." />
             <Switch on={channel.settings?.includeCommercials} onClick={() => toggle('includeCommercials')} title="Commercial breaks" desc="Play local commercials between episodes" />
           </div>
           {channel.lastVideoSync && <p className="mt-4 text-xs text-m3-muted">Last synced {new Date(channel.lastVideoSync).toLocaleString()}</p>}
