@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.GestureDetector
 import android.view.KeyEvent
 import android.view.LayoutInflater
@@ -88,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private val adapter = ChannelAdapter()
 
     private companion object {
+        const val TAG = "SurfArrPlayer"
         const val FIRST_PICTURE_MS = 60_000L // a channel may be waiting for its video or a keyframe
         const val STALL_MS = 30_000L // between videos the stream pauses while the next one is found
         const val MAX_ATTEMPTS = 4
@@ -138,7 +140,10 @@ class MainActivity : AppCompatActivity() {
         setupBack()
         immersive()
 
-        val saved = prefs.getString("tuner", "").orEmpty()
+        // A server handed over when the app is opened (adb, a launcher shortcut):
+        //   am start -n tv.surfarr.player/.MainActivity --es tuner 192.168.1.50:8888
+        val given = intent?.getStringExtra("tuner").orEmpty()
+        val saved = given.ifEmpty { prefs.getString("tuner", "").orEmpty() }
         if (saved.isNotEmpty()) connect(saved) else { showSetup(null); search(autoConnect = true) }
     }
 
@@ -250,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                     tune(if (last == -1) 0 else last)
                 }
             } catch (e: Exception) {
+                Log.w(TAG, "Could not connect to ${parsed.url}", e)
                 ui.post { showSetup("Could not connect to ${parsed.url.removePrefix("http://")}: ${e.message ?: e.javaClass.simpleName}") }
             }
         }
@@ -354,6 +360,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun retry(why: String) {
         if (current == -1) return
+        Log.w(TAG, "Tuning again: $why")
         stop()
         attempts++
         val ch = channels[current]
@@ -375,6 +382,9 @@ class MainActivity : AppCompatActivity() {
             val now = System.currentTimeMillis()
             val position = p.currentPosition
             if (p.playbackState == Player.STATE_READY && position > lastPosition + 200) {
+                if (lastPosition < 0 || position / 5000 != lastPosition / 5000) {
+                    Log.i(TAG, "Playing ${channels.getOrNull(current)?.number} at ${position} ms")
+                }
                 lastPosition = position
                 lastMoved = now
                 attempts = 0
