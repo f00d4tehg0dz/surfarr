@@ -1,0 +1,19 @@
+{
+  "name": "surfarr-player",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SurfArr Player for Windows: finds your SurfArr server and plays its channels",
+  "license": "MIT",
+  "scripts": {
+    "vendor": "node scripts/vendor.js",
+    "test": "node --test",
+    "dev": "npm run vendor && tauri dev",
+    "build": "npm run vendor && tauri build"
+  },
+  "dependencies": {
+    "mpegts.js": "^1.8.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}

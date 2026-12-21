@@ -4,6 +4,9 @@ All notable changes to SurfArr. Docker images: `f00d4tehg0dz/surfarr:<version>` 
 
 ## [Unreleased]
 
+### Added
+- **SurfArr Player for Windows** (`player/`), written in Rust. It finds your SurfArr server on the network, shows the channels with what's on now and next, and plays them. A workflow builds and signs the installer and attaches it to a release for a `player-v*` tag.
+
 ## [2.1.18] - 2026-12-21
 
 ### Fixed

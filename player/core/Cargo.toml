@@ -1,0 +1,11 @@
+[package]
+name = "surfarr-player-core"
+version = "1.0.0"
+edition = "2021"
+description = "Finds a SurfArr / HDHomeRun tuner on the network and relays its streams to the player window"
+license = "MIT"
+publish = false
+
+# No dependencies on purpose: everything here is the standard library, so it
+# builds and tests anywhere without fetching a thing.
+[dependencies]
