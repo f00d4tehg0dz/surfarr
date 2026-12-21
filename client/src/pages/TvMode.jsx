@@ -3,6 +3,7 @@ import { useNowPlaying } from '../hooks/useChannels';
 import CrtTv from '../components/tv/CrtTv';
 import LoadingSpinner from '../components/shared/LoadingSpinner';
 import Icon from '../components/shared/Icon';
+import useDisplayStore from '../store/useDisplayStore';
 
 const DECADES = ['60s', '70s', '80s', '90s', '00s', '10s', '20s'];
 
@@ -13,6 +14,8 @@ export default function TvMode() {
   const [typed, setTyped] = useState('');
   const typedTimer = useRef(null);
   const listRef = useRef(null);
+  const crt = useDisplayStore((s) => s.crt);
+  const toggleCrt = useDisplayStore((s) => s.toggleCrt);
 
   const channels = useMemo(
     () => (nowPlayingList || []).filter((ch) => ch.nowPlaying).sort((a, b) => a.channelNumber - b.channelNumber),
@@ -89,7 +92,13 @@ export default function TvMode() {
           seekSeconds={current?.nowPlaying?.seekSeconds}
           channelName={current?.name}
           channelNumber={current?.channelNumber}
+          crt={crt}
         />
+        <button type="button" onClick={toggleCrt} aria-pressed={crt}
+          className="absolute right-4 top-4 rounded-full border border-m3-border bg-black/60 px-3 py-1 font-mono text-[11px] font-bold tracking-[0.12em] text-m3-muted backdrop-blur hover:text-m3-primary"
+          title={crt ? 'Switch the old TV look off' : 'Switch the old TV look on'}>
+          CRT {crt ? 'ON' : 'OFF'}
+        </button>
         {typed && (
           <div className="absolute left-6 top-6 rounded-lg bg-black/70 px-3 py-1 font-mono text-2xl font-bold text-[#7CFF8A] shadow-lg">{typed.padEnd(2, '-')}</div>
         )}

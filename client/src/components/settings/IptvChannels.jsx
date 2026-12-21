@@ -3,8 +3,9 @@ import { useIptvChannels, searchIptvGuide } from '../../hooks/useIptv';
 import LoadingSpinner from '../shared/LoadingSpinner';
 import { searchHint, applyChannelEdits, filterSourceChannels, howText } from './iptvForm';
 
-// One source's channels: which guide channel each one found, with a way to
-// pick another by hand, and the stream profile each one uses.
+// One source's channels: their names (rename one by hand), which guide
+// channel each one found, with a way to pick another by hand, and the stream
+// profile each one uses.
 //
 // Nothing is saved until "Save changes": that reads the playlist and its
 // guides again, which for a big guide takes a little while, so the edits are
@@ -64,11 +65,14 @@ export default function IptvChannels({ source, profiles, saving, saveError, onSa
   const [open, setOpen] = useState(null); // key of the channel whose picker is open
   const [guideEdits, setGuideEdits] = useState({}); // key → { id, name } (id null = automatic, '' = none)
   const [profileEdits, setProfileEdits] = useState({});
+  const [nameEdits, setNameEdits] = useState({}); // key → new name ('' = back to the playlist's)
+  const [renaming, setRenaming] = useState(null); // key of the channel being renamed
+  const [draft, setDraft] = useState('');
 
   const channels = data?.channels || [];
   const filtered = useMemo(() => filterSourceChannels(channels, search, only), [channels, search, only]);
   const missing = useMemo(() => channels.filter((c) => !c.guide).length, [channels]);
-  const changes = Object.keys(guideEdits).length + Object.keys(profileEdits).length;
+  const changes = Object.keys(guideEdits).length + Object.keys(profileEdits).length + Object.keys(nameEdits).length;
   const sourceProfile = profiles.find((p) => p.id === (data?.profile || source.profile)) || profiles[0];
 
   function pick(key, id, name) {
@@ -80,8 +84,54 @@ export default function IptvChannels({ source, profiles, saving, saveError, onSa
     const config = applyChannelEdits(source.config, {
       guide: Object.fromEntries(Object.entries(guideEdits).map(([k, v]) => [k, v.id])),
       profile: profileEdits,
+      name: nameEdits,
     });
-    onSave(config, () => { setGuideEdits({}); setProfileEdits({}); });
+    onSave(config, () => { setGuideEdits({}); setProfileEdits({}); setNameEdits({}); });
+  }
+
+  function startRename(c) {
+    setRenaming(c.key);
+    setDraft(nameEdits[c.key] ?? (c.renamed || c.name));
+  }
+
+  function finishRename(c) {
+    const name = draft.trim();
+    setRenaming(null);
+    setNameEdits((e) => {
+      const next = { ...e };
+      // The name it already has is no change; nothing at all means the playlist's name again
+      if (name === (c.renamed || c.name)) delete next[c.key];
+      else next[c.key] = name;
+      return next;
+    });
+  }
+
+  function nameCell(c) {
+    if (renaming === c.key) {
+      return (
+        <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); finishRename(c); }}>
+          <input className="input min-w-0 flex-1 !py-1 text-sm" autoFocus maxLength={80} aria-label={`New name for ${c.name}`}
+            value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); }} />
+          <button type="submit" className="btn-secondary !py-1">OK</button>
+          {(c.renamed || nameEdits[c.key]) && (
+            <button type="button" className="btn-ghost !py-1" title="Use the playlist's name again"
+              onClick={() => { setRenaming(null); setNameEdits((e) => ({ ...e, [c.key]: '' })); }}>
+              Playlist's
+            </button>
+          )}
+        </form>
+      );
+    }
+    const edit = nameEdits[c.key];
+    return (
+      <span className="flex min-w-0 items-baseline gap-2">
+        <button type="button" className="truncate text-left text-sm font-medium text-m3-text hover:text-m3-primary" title="Rename" onClick={() => startRename(c)}>
+          {edit === undefined ? c.name : edit || <span className="italic text-m3-muted">The playlist's name</span>}
+        </button>
+        {edit !== undefined && <span className="shrink-0 text-[11px] text-m3-muted">after saving</span>}
+        {edit === undefined && c.sourceName && <span className="truncate text-[11px] text-m3-muted" title="The playlist's name">{c.sourceName}</span>}
+      </span>
+    );
   }
 
   function guideCell(c) {
@@ -109,8 +159,8 @@ export default function IptvChannels({ source, profiles, saving, saveError, onSa
         <div>
           <h2 className="eyebrow">Channels of {source.name}</h2>
           <p className="mt-1.5 text-sm text-m3-textSecondary">
-            Each channel looks for itself in the guide: by tvg-id, then by name. Pick the guide channel yourself where that misses, and give a
-            channel its own stream profile where it needs one.
+            Click a name to rename the channel. Each channel looks for itself in the guide: by tvg-id, then by the playlist's name. Pick the
+            guide channel yourself where that misses, and give a channel its own stream profile where it needs one.
           </p>
         </div>
         <button type="button" className="btn-ghost" onClick={onClose}>Close</button>
@@ -141,7 +191,7 @@ export default function IptvChannels({ source, profiles, saving, saveError, onSa
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="w-12 shrink-0 font-mono text-xs tabular-nums text-m3-muted">{c.channelNumber}</span>
                   <span className="min-w-0 flex-1 basis-40">
-                    <span className="block truncate text-sm font-medium text-m3-text">{c.name}</span>
+                    {nameCell(c)}
                     <span className="block truncate text-[11px]">{guideCell(c)}</span>
                   </span>
                   {data.hasGuide && (
@@ -172,7 +222,7 @@ export default function IptvChannels({ source, profiles, saving, saveError, onSa
             <button type="button" className="btn-primary" disabled={!changes || saving} onClick={save}>
               {saving ? 'Saving and reading the guide again...' : changes ? `Save ${changes} change${changes === 1 ? '' : 's'}` : 'No changes yet'}
             </button>
-            {changes > 0 && !saving && <button type="button" className="btn-ghost" onClick={() => { setGuideEdits({}); setProfileEdits({}); }}>Undo</button>}
+            {changes > 0 && !saving && <button type="button" className="btn-ghost" onClick={() => { setGuideEdits({}); setProfileEdits({}); setNameEdits({}); }}>Undo</button>}
             <span className="text-xs text-m3-muted">Saving reads the playlist and its guides again. A big guide takes a moment.</span>
           </div>
         </>

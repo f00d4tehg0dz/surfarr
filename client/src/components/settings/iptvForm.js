@@ -3,7 +3,8 @@
 // are ticked.
 
 // epg: one guide address per line (a source can have several)
-export const EMPTY_FORM = { name: '', iptv: '', epg: '', numbering: 'start', channelNumberStart: '', numberOffset: '', group: '', profile: '' };
+// removeFromNames: words taken out of every channel name, comma separated ("USA, HD")
+export const EMPTY_FORM = { name: '', iptv: '', epg: '', numbering: 'start', channelNumberStart: '', numberOffset: '', group: '', profile: '', removeFromNames: '' };
 
 const lines = (text) => String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
@@ -19,6 +20,8 @@ export function formToConfig(form, fallbackStart) {
   if (form.numbering === 'offset') cfg.numberOffset = String(form.numberOffset).trim() || '0';
   if (form.group.trim()) cfg.group = form.group.trim();
   if (form.profile && form.profile !== 'ffmpeg') cfg.profile = form.profile;
+  const words = [...new Set(String(form.removeFromNames || '').split(',').map((w) => w.trim()).filter(Boolean))];
+  if (words.length) cfg.removeFromNames = words;
   return cfg;
 }
 
@@ -32,6 +35,7 @@ export function configToForm(cfg) {
     numberOffset: cfg.numberOffset ?? '',
     group: cfg.group || '',
     profile: cfg.profile || '',
+    removeFromNames: [].concat(cfg.removeFromNames || []).join(', '),
   };
 }
 
@@ -70,6 +74,7 @@ export function buildSaveConfig({ mode, form, preview, selected, editing, nextSt
   if (mode !== 'json' && editing) {
     if (editing.config.epgMap) base.epgMap = editing.config.epgMap;
     if (editing.config.profiles) base.profiles = editing.config.profiles;
+    if (editing.config.names) base.names = editing.config.names;
   }
   delete base.include;
   const whole = !preview.truncated && selected.size === preview.total;
@@ -97,6 +102,7 @@ export function searchHint(name) {
  * The source config with the edits made in the channel list folded in.
  * edits.guide:   { [key]: guide id | '' (no guide) | null (back to automatic) }
  * edits.profile: { [key]: profile id | '' (the source's own) }
+ * edits.name:    { [key]: a name | '' (back to the playlist's) }
  */
 export function applyChannelEdits(config, edits) {
   const epgMap = { ...(config.epgMap || {}) };
@@ -109,18 +115,26 @@ export function applyChannelEdits(config, edits) {
     if (!value) delete profiles[key];
     else profiles[key] = value;
   }
+  const names = { ...(config.names || {}) };
+  for (const [key, value] of Object.entries(edits.name || {})) {
+    const name = String(value || '').trim();
+    if (!name) delete names[key];
+    else names[key] = name.slice(0, 80);
+  }
   const next = { ...config };
   delete next.epgMap;
   delete next.profiles;
+  delete next.names;
   if (Object.keys(epgMap).length) next.epgMap = epgMap;
   if (Object.keys(profiles).length) next.profiles = profiles;
+  if (Object.keys(names).length) next.names = names;
   return next;
 }
 
 export function filterSourceChannels(channels, search, only) {
   const q = String(search || '').trim().toLowerCase();
   return channels.filter(
-    (c) => (only !== 'missing' || !c.guide) && (!q || c.name.toLowerCase().includes(q) || String(c.channelNumber).includes(q) || (c.guide?.name || '').toLowerCase().includes(q))
+    (c) => (only !== 'missing' || !c.guide) && (!q || c.name.toLowerCase().includes(q) || (c.sourceName || '').toLowerCase().includes(q) || String(c.channelNumber).includes(q) || (c.guide?.name || '').toLowerCase().includes(q))
   );
 }
 

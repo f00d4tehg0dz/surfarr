@@ -7,20 +7,41 @@ import useChannelStore from '../store/useChannelStore';
 import usePlayerStore from '../store/usePlayerStore';
 import Icon from '../components/shared/Icon';
 import { thumb, fmtMins, progress } from '../components/shared/thumb';
+import { copyText } from '../components/shared/copyText';
 
 const DECADES = ['60s', '70s', '80s', '90s', '00s', '10s', '20s'];
 
 function CopyField({ label, value }) {
-  const [copied, setCopied] = useState(false);
+  const [state, setState] = useState('idle'); // idle | copied | select (the browser wouldn't copy: select it by hand)
+
+  async function copy() {
+    const ok = await copyText(value);
+    setState(ok ? 'copied' : 'select');
+    if (ok) setTimeout(() => setState('idle'), 1400);
+  }
+
+  if (state === 'select') {
+    return (
+      <div className="flex w-full items-center gap-3 rounded-xl border border-m3-primary/50 bg-black/30 px-3 py-2">
+        <span className="w-12 shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-m3-muted">{label}</span>
+        <input readOnly autoFocus aria-label={`${label} address`} value={value}
+          onFocus={(e) => e.target.select()} onBlur={() => setState('idle')}
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-m3-accent outline-none" />
+        <span className="shrink-0 text-[11px] font-semibold text-m3-primary">Ctrl+C to copy</span>
+      </div>
+    );
+  }
+
   return (
     <button
       type="button"
-      onClick={() => { navigator.clipboard?.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1400); }}
+      onClick={copy}
+      title={`Copy ${value}`}
       className="group flex w-full items-center gap-3 rounded-xl border border-m3-border bg-black/30 px-3 py-2 text-left transition-colors hover:border-m3-primary/50"
     >
       <span className="w-12 shrink-0 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-m3-muted">{label}</span>
       <span className="min-w-0 flex-1 truncate font-mono text-xs text-m3-accent">{value}</span>
-      <span className="shrink-0 text-[11px] font-semibold text-m3-muted group-hover:text-m3-primary">{copied ? 'Copied' : <Icon name="copy" size={14} />}</span>
+      <span className="shrink-0 text-[11px] font-semibold text-m3-muted group-hover:text-m3-primary">{state === 'copied' ? 'Copied' : <Icon name="copy" size={14} />}</span>
     </button>
   );
 }

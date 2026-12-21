@@ -15,7 +15,13 @@ Open **Settings → IPTV**.
 3. Search or pick a group, and tick the channels you want. A **Guide** badge marks the channels the guide covers, and **backups** marks channels that come with spare stream addresses.
 4. Click **Add to my lineup**. The channels are on your tuner straight away.
 
-Once a source is added, its **Channels** button lists every channel with the guide channel it found and the stream profile it uses. That's where you fix a channel the guide missed (see [Guide](#guide)) or give one channel its own profile (see [Stream profiles](#stream-profiles)).
+Once a source is added, its **Channels** button lists every channel with the guide channel it found and the stream profile it uses. That's where you rename a channel (click its name), fix a channel the guide missed (see [Guide](#guide)), or give one channel its own profile (see [Stream profiles](#stream-profiles)).
+
+### Channel names
+
+Plenty of providers put a country tag on every name: "USA- FXX", "USA | ESPN". Type the tag into **Take out of channel names** (comma separated, so `USA, HD` for both) and it comes off the front or the end of every channel's name, with the dash or bar that went with it: "FXX", "ESPN". Only the ends, so "USA- USA Network" stays "USA Network". To rename a single channel, click its name in the source's **Channels** list.
+
+The guide still looks a channel up by the playlist's own name, so renaming one never loses its listings. Its number and its place in Plex, Jellyfin or Emby stay the same; refresh the guide there to see the new name.
 
 Tick everything and the source follows the playlist, so channels your provider adds later show up too. Tick only some and only those are kept.
 
@@ -48,6 +54,8 @@ Then run a sync (*Settings → Sync Now*) or restart. One file per playlist, as 
 | `epgMap` | Guide channels picked by hand: `{ "name:rai-1": "Rai1.it" }`. `""` means no guide for that channel. This is what the Channels list in the dashboard writes |
 | `profile` | The stream profile for this source: `ffmpeg` (default), `proxy`, `transcode`, or one of your own. See [Stream profiles](#stream-profiles) |
 | `profiles` | A profile for single channels: `{ "name:rai-1": "transcode" }` |
+| `removeFromNames` | Words taken off the front or the end of every channel's name: `["USA", "HD"]`. See [Channel names](#channel-names) |
+| `names` | Names set by hand: `{ "name:usa-espn": "ESPN" }`. This is what renaming a channel in the dashboard writes |
 | `channelNumberStart` | Where this playlist's channel numbers begin. Default 1000 |
 | `numberOffset` | Use the playlist's own numbers (`tvg-chno`) plus this. `1000` turns channel 7 into 1007 |
 | `keepNumbers` | `true` uses the playlist's own numbers as they are |

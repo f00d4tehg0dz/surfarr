@@ -526,6 +526,14 @@ export default function IptvPanel() {
                 <input id="iptv-group" className="input" type="text" maxLength={60} placeholder="Use the playlist's groups" value={form.group} onChange={(e) => setField('group', e.target.value)} />
               </div>
             </div>
+            <div>
+              <label className="label" htmlFor="iptv-remove">Take out of channel names (optional)</label>
+              <input id="iptv-remove" className="input" type="text" maxLength={400} placeholder="USA, HD" value={form.removeFromNames} onChange={(e) => setField('removeFromNames', e.target.value)} />
+              <p className="mt-1.5 text-xs text-m3-muted">
+                Words to take off the front or the end of every channel's name, comma separated: with <code className="font-mono">USA</code>,
+                “USA- FXX” and “USA | ESPN” become “FXX” and “ESPN”. Rename single channels in Channels, once the source is added.
+              </p>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="label" htmlFor="iptv-numbering">Channel numbers</label>
@@ -568,7 +576,8 @@ export default function IptvPanel() {
               <code className="font-mono">name</code>, <code className="font-mono">iptv</code>, <code className="font-mono">epg</code>,{' '}
               <code className="font-mono">channelNumberStart</code>, <code className="font-mono">numberOffset</code>,{' '}
               <code className="font-mono">keepNumbers</code>, <code className="font-mono">group</code>, <code className="font-mono">include</code>,{' '}
-              <code className="font-mono">epgMap</code>, <code className="font-mono">profile</code>, <code className="font-mono">profiles</code>.{' '}
+              <code className="font-mono">epgMap</code>, <code className="font-mono">profile</code>, <code className="font-mono">profiles</code>,{' '}
+              <code className="font-mono">removeFromNames</code>, <code className="font-mono">names</code>.{' '}
               <code className="font-mono">epg</code> may be a list.
             </p>
           </div>

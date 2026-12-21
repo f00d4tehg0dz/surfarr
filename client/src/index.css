@@ -155,6 +155,8 @@
     background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px);
     mix-blend-mode: multiply;
   }
+  /* CRT switched off (TV mode, the guide): no scanlines anywhere */
+  .no-crt .scanlines::after { display: none; }
   .screen-glow { box-shadow: 0 0 0 1px rgba(255,255,255,.04), 0 30px 80px -20px rgba(255,181,71,.25); }
 
   /* SMPTE-style colour bar strip (thin, decorative) */

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import SourcePlayer from '../player/SourcePlayer';
 
-export default function CrtTv({ videoId, seekSeconds, channelName, channelNumber }) {
+export default function CrtTv({ videoId, seekSeconds, channelName, channelNumber, crt = true }) {
   const [showStatic, setShowStatic] = useState(false);
   const prevVideoRef = useRef(videoId);
   const [lockedSrc, setLockedSrc] = useState(null);
@@ -21,8 +21,8 @@ export default function CrtTv({ videoId, seekSeconds, channelName, channelNumber
     }
 
     if (prevVideoRef.current && prevVideoRef.current !== videoId) {
-      setShowStatic(true);
-      const timer = setTimeout(() => setShowStatic(false), 400);
+      setShowStatic(crt); // the static between channels is part of the CRT look
+      const timer = setTimeout(() => setShowStatic(false), crt ? 400 : 0);
       setLockedSrc({ id: videoId, seek: seekSeconds || 0 });
       prevVideoRef.current = videoId;
       return () => clearTimeout(timer);
@@ -34,6 +34,38 @@ export default function CrtTv({ videoId, seekSeconds, channelName, channelNumber
 
     prevVideoRef.current = videoId;
   }, [videoId]); // intentionally omit seekSeconds — only rebuild on video change
+
+  // CRT off: just the picture, as big as fits, at 16:9
+  if (!crt) {
+    return (
+      <div className="flex h-full items-center justify-center p-[2%]">
+        <div className="relative w-full overflow-hidden rounded-xl bg-black shadow-m3-lg" style={{ maxWidth: 'min(100%, calc((100dvh - 9rem) * 16 / 9))', aspectRatio: '16 / 9' }}>
+          {lockedSrc && (
+            <SourcePlayer
+              key={lockedSrc.id}
+              videoId={lockedSrc.id}
+              seekSeconds={lockedSrc.seek}
+              controls={false}
+              title={channelName || 'SurfArr TV'}
+              className="absolute inset-0 h-full w-full"
+            />
+          )}
+          {!videoId && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center">
+              <div className="font-bold tracking-wide text-m3-primary" style={{ fontSize: 'clamp(1rem, 2.5vw, 2rem)' }}>NO SIGNAL</div>
+              <div className="mt-1 text-m3-muted" style={{ fontSize: 'clamp(0.6rem, 1vw, 0.85rem)' }}>Select a channel</div>
+            </div>
+          )}
+          {osd && channelNumber && (
+            <div className="absolute right-[3%] top-[4%] z-30 rounded-lg bg-black/60 px-3 py-1 font-mono font-bold tabular-nums text-white"
+              style={{ fontSize: 'clamp(1rem, 3vw, 2.6rem)' }}>
+              {channelNumber}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col items-center justify-center h-full" style={{ padding: '3%' }}>
