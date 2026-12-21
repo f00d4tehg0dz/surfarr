@@ -244,3 +244,19 @@ test('the changelog has a section for the version being released', (t) => {
   assert.ok(items.length > 0, `the ${version} section is empty`);
   return undefined;
 });
+
+// The Docker images install the server's and the API's npm packages once, on
+// the machine doing the build, and use them for both amd64 and arm64 (npm
+// under emulation could hang for hours). That only holds while none of them
+// has native code or is made for one platform.
+test('the production npm packages are plain JavaScript, the same on every platform', () => {
+  for (const dir of ['server', 'api-server']) {
+    const file = path.join(__dirname, '..', '..', dir, 'package-lock.json');
+    if (!fs.existsSync(file)) continue;
+    const packages = JSON.parse(fs.readFileSync(file, 'utf8')).packages || {};
+    const native = Object.entries(packages)
+      .filter(([name, p]) => name && !p.dev && (p.hasInstallScript || p.gypfile || p.os || p.cpu))
+      .map(([name]) => name);
+    assert.deepEqual(native, [], `${dir}: these need building for each platform, so the Dockerfile has to install them per platform again`);
+  }
+});

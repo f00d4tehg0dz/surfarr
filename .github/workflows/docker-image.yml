@@ -14,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A build that hangs fails here, not six hours later
+    timeout-minutes: 45
     # Images are only pushed where the Docker Hub secrets exist. A fork, or a
     # copy of this repo without them, still tests and builds; it just doesn't
     # fail at the login step on every push.

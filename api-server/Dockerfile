@@ -4,6 +4,15 @@
 #   docker build -f api-server/Dockerfile -t surfarr-api .
 # (api-server/Dockerfile.dockerignore decides what goes into the build.)
 
+# The npm packages are installed on the machine doing the build, never under
+# emulation (npm under QEMU could hang for hours building the arm64 image).
+# They are plain JavaScript, the same for every architecture.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS deps
+WORKDIR /app
+COPY api-server/package*.json ./
+RUN npm ci --omit=dev --no-audit --no-fund \
+    && npm cache clean --force
+
 FROM node:22-alpine
 
 LABEL org.opencontainers.image.title="SurfArr API" \
@@ -21,8 +30,7 @@ RUN apk add --no-cache curl ca-certificates python3 tini \
 WORKDIR /app
 
 COPY api-server/package*.json ./
-RUN npm ci --omit=dev \
-    && npm cache clean --force
+COPY --from=deps /app/node_modules ./node_modules
 
 COPY api-server/ ./
 COPY plugin-repo/ ./plugin-repo/
