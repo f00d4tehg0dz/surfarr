@@ -86,7 +86,11 @@ test('issue #13: bumper, commercials, bumper between programmes', async () => {
       bumpers: [{ id: 'bump0', duration: 10 }, { id: 'bump1', duration: 10 }],
     },
   };
-  const { played } = await playOrder(channel, { stopAfter: 22 });
+  // 30 items: enough for three programmes even when tuning in lands in a
+  // programme's last ten seconds, where the channel skips to the next one and
+  // opens with its break (7 + 1 + 7 + 1 + 7 + 1 = 24). With 22, that tune-in
+  // left room for two, and the test failed about one run in a hundred.
+  const { played } = await playOrder(channel, { stopAfter: 30 });
   const kinds = fromFirstShow(played);
   // Split what followed into the runs between programmes
   const breaks = kinds.slice(1).join(' ').split('show').map((s) => s.trim()).filter(Boolean);
