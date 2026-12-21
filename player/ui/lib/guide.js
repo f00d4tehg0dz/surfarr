@@ -32,7 +32,11 @@
       const number = String(entry.GuideNumber == null ? '' : entry.GuideNumber).trim();
       const m = /^https?:\/\/[^/?#]+(\/[^#]*)?/i.exec(entry.URL.trim());
       if (!number || !m || !m[1] || m[1] === '/') continue;
-      out.push({ number, name: String(entry.GuideName || `Channel ${number}`).trim().slice(0, 80), path: m[1], url: `${relayUrl}${m[1]}` });
+      // SurfArr's own streams can keep their clock running across the joins
+      // between videos, which a player reading the stream itself needs
+      // (SurfArr 2.1.19). A real HDHomeRun's /auto/ streams are left alone.
+      const path = /^\/stream\/[^?]+$/.test(m[1]) ? `${m[1]}?timeline=continuous` : m[1];
+      out.push({ number, name: String(entry.GuideName || `Channel ${number}`).trim().slice(0, 80), path: m[1], url: `${relayUrl}${path}` });
     }
     const n = (c) => { const v = parseFloat(c.number); return Number.isFinite(v) ? v : Infinity; };
     return out.sort((a, b) => n(a) - n(b) || a.number.localeCompare(b.number));

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SurfArr Player</string>
+    <string name="searching">Looking for SurfArr on your network…</string>
+    <string name="pick_server">Pick your server:</string>
+    <string name="none_found">No server answered. Type its address below. It is the address you open the SurfArr dashboard at. A real HDHomeRun is on port 80.</string>
+    <string name="address_hint">192.168.1.50:8888</string>
+    <string name="connect">Connect</string>
+    <string name="search_again">Search again</string>
+    <string name="channels">Channels</string>
+    <string name="channel_down">CH −</string>
+    <string name="channel_up">CH +</string>
+    <string name="server">Server</string>
+    <string name="tuning">Tuning…</string>
+    <string name="try_again">Try again</string>
+    <string name="not_answering">This channel isn\'t answering</string>
+</resources>

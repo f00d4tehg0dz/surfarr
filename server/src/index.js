@@ -119,6 +119,7 @@ async function main() {
   const shutdown = (signal) => {
     console.log(`[Boot] ${signal} received — shutting down`);
     // Viewers' FFmpeg processes are ours to stop; left alone they outlive us
+    require('./streaming/hls').stopAll();
     const stopped = streamManager.stopAll();
     if (stopped) console.log(`[Boot] Stopped ${stopped} running stream(s)`);
     server.close(() => process.exit(0));

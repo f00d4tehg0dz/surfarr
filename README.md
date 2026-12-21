@@ -52,6 +52,18 @@ On Windows or macOS (Docker Desktop), use `ports: ["8888:8888"]` instead of host
 
 `latest` follows the newest release. To stay on one version, pin a tag such as `f00d4tehg0dz/surfarr:2.1.2` (or `ghcr.io/f00d4tehg0dz/surfarr:2.1.2`). See [Releases](https://github.com/f00d4tehg0dz/surfarr/releases) for what changed.
 
+## Watching without a media server
+
+SurfArr Player apps watch SurfArr directly, like a TV. They find the server on your network, list the channels with what's on now and next, and change channel with a swipe or a remote. Get them from [Releases](https://github.com/f00d4tehg0dz/surfarr/releases):
+
+| | | |
+|---|---|---|
+| Windows | `player/` | Rust (Tauri). Installer, tag `player-v*` |
+| Android, Android TV | `player-android/` | Kotlin, ExoPlayer. APK, tag `android-v*` |
+| iPhone, iPad | `player-ios/` | SwiftUI, AVPlayer. `.ipa`, tag `ios-v*` |
+
+They need SurfArr 2.1.19 or newer.
+
 ## Docs
 
 The [wiki](https://github.com/f00d4tehg0dz/surfarr/wiki) covers everything else:

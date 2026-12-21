@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0B0C11</color>
+    <color name="panel">#EB12141C</color>
+    <color name="text">#F2F3F7</color>
+    <color name="muted">#A3A8B8</color>
+    <color name="accent">#F6B23C</color>
+    <color name="teal">#14A0AA</color>
+    <color name="bad">#FF7A7A</color>
+
+    <style name="Theme.SurfArr" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorAccent">@color/accent</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

@@ -1,0 +1,129 @@
+name: Android Player
+
+# Tests and builds SurfArr Player for Android phones, tablets and Android TV
+# (the app in player-android/).
+#
+#   pull request      tests and builds. Nothing is published.
+#   push to main      the same.
+#   android-v* tag    the same, then the APK and the Play Store bundle are
+#                     attached to a release. The tag has to match versionName
+#                     in player-android/app/build.gradle.kts.
+#
+# Signing with your own key (Settings → Secrets and variables → Actions):
+#
+#   secret ANDROID_KEYSTORE            the .jks keystore, base64 encoded
+#   secret ANDROID_KEYSTORE_PASSWORD   its password
+#   secret ANDROID_KEY_ALIAS           the key's alias in it
+#   secret ANDROID_KEY_PASSWORD        optional, when the key has a password of its own
+#
+# Without them the APK is signed with a throwaway debug key. It installs and
+# runs, but an update signed with your real key later won't install over it.
+#
+# Make a keystore once, and keep it safe (a lost key means a new app listing):
+#   keytool -genkeypair -v -keystore surfarr-release.jks -alias surfarr -keyalg RSA -keysize 4096 -validity 10000
+#   base64 -w0 surfarr-release.jks     (on Windows: [Convert]::ToBase64String([IO.File]::ReadAllBytes("surfarr-release.jks")))
+
+on:
+  push:
+    branches: [main]
+    tags: ['android-v*']
+    paths: ['player-android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['player-android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, build and sign
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: player-android
+    env:
+      SIGNED: ${{ secrets.ANDROID_KEYSTORE != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && 'yes' || 'no' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: The tag matches the version
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        run: |
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          if [ "android-v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "The tag is $GITHUB_REF_NAME but app/build.gradle.kts says $version"
+            exit 1
+          fi
+
+      - name: Get the signing key ready
+        if: env.SIGNED == 'yes'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          echo "$ANDROID_KEYSTORE" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Check what was built
+        run: |
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          aab=$(ls app/build/outputs/bundle/release/*.aab | head -1)
+          [ -n "$apk" ] && [ -n "$aab" ] || { echo "No APK or bundle was built"; exit 1; }
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          signer=$("$apksigner" verify --print-certs "$apk" 2>&1 | grep -m1 'certificate DN' | sed 's/.*certificate DN: //' || true)
+          if [ -z "$signer" ]; then
+            echo "The APK's signature doesn't check out:"
+            "$apksigner" verify --verbose --print-certs "$apk" || true
+            exit 1
+          fi
+          echo "$(basename "$apk")  $(du -h "$apk" | cut -f1)  signed by: $signer"
+          if [ "$SIGNED" = yes ] && echo "$signer" | grep -q "CN=Android Debug"; then
+            echo "The signing secrets are set, but the APK was signed with the debug key"
+            exit 1
+          fi
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$apk" "$RUNNER_TEMP/out/SurfArr-Player-$version.apk"
+          cp "$aab" "$RUNNER_TEMP/out/SurfArr-Player-$version.aab"
+          echo "OUT=$RUNNER_TEMP/out" >> "$GITHUB_ENV"
+          printf '### SurfArr Player for Android\n\nSigned by: %s\n' "$signer" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: surfarr-player-android-${{ env.SIGNED == 'yes' && 'signed' || 'debug-key' }}
+          path: ${{ env.OUT }}/*
+          if-no-files-found: error
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/android-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#android-v}"
+          notes="SurfArr Player $version for Android phones, tablets and Android TV (Android 6 and newer). Install the APK, and it finds your SurfArr server on the network. The .aab is for the Play Store.
+
+          Needs SurfArr 2.1.19 or newer for unbroken playback from one video to the next."
+          # --latest=false: the newest release of the repository stays the server's
+          gh release create "$GITHUB_REF_NAME" "$OUT"/* --title "SurfArr Player $version for Android" --notes "$notes" --latest=false

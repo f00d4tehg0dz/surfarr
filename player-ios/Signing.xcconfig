@@ -1,0 +1,14 @@
+// Signing for SurfArr Player on iPhone and iPad.
+//
+// To run it on your own phone from Xcode: put your team id here (Xcode,
+// Settings, Accounts, or developer.apple.com, Membership) and, if
+// tv.surfarr.player is taken, a bundle id of your own. Xcode does the rest.
+//
+// The release workflow writes its own copy of this file from the signing
+// secrets (.github/workflows/ios.yml).
+
+SURFARR_BUNDLE_ID = tv.surfarr.player
+SURFARR_TEAM_ID =
+SURFARR_SIGN_STYLE = Automatic
+SURFARR_SIGN_IDENTITY = Apple Development
+SURFARR_PROFILE =

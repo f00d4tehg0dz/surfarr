@@ -11,6 +11,9 @@ All of these are served on `http://<your-ip>:8888`.
 | `/lineup.json` | Channel lineup (JSON, HDHomeRun format) |
 | `/lineup.m3u` or `/playlist.m3u` | Channel lineup as an M3U playlist |
 | `/epg.xml` | XMLTV guide for the next 24 hours, with channel logos and programme pictures |
+| `/stream/<channel-id>` | A channel as one long MPEG-TS stream. This is what a tuner sends |
+| `/stream/<channel-id>?timeline=continuous` | The same, with its clock kept running across the joins between videos, for apps that play the stream themselves (the SurfArr Player apps ask for this) |
+| `/hls/<channel-id>.m3u8` | A channel as HLS, for iPhone, iPad, Apple TV and Safari. It uses a tuner while someone is watching and lets go 30 seconds after they stop |
 | `/logo/<channel-id>.png` | Logo tile for a channel |
 | `/tv` | The browser TV mode |
 

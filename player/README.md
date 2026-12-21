@@ -6,7 +6,7 @@ Written in Rust with [Tauri](https://tauri.app). Needs SurfArr 2.1.18 or newer f
 
 ## Using it
 
-Install it, start it, and it looks for your server. If it doesn't find one, type the address you open the SurfArr dashboard at, like `192.168.1.50:5004`.
+Install it, start it, and it looks for your server. If it doesn't find one, type the address you open the SurfArr dashboard at, like `192.168.1.50:8888`. A real HDHomeRun is on port 80: `192.168.1.20:80`.
 
 | Key | Does |
 |---|---|
