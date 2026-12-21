@@ -1,5 +1,7 @@
 # Installation
 
+New to Docker? [Getting started](Getting-Started) is the same thing in plain steps, with pictures.
+
 SurfArr runs as a single Docker container that includes Node 22, FFmpeg and yt-dlp. It runs on `linux/amd64` and `linux/arm64`, so it works on Synology, Unraid, TrueNAS, Proxmox and a Raspberry Pi 4 or 5.
 
 ## Docker (recommended)

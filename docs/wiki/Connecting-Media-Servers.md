@@ -9,6 +9,10 @@ You'll use two URLs:
 | Tuner | `http://<your-ip>:8888` |
 | Guide (XMLTV) | `http://<your-ip>:8888/epg.xml` |
 
+The dashboard's home page has both, plus the M3U playlist, in its **Hook up your TV app** box. Click one to copy it:
+
+![The tuner, M3U and guide addresses on the dashboard](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/dashboard-tuner-addresses.jpg)
+
 ## Plex
 
 1. Open **Settings → Live TV & DVR**.

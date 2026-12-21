@@ -12,6 +12,12 @@
 
 ## Start here
 
+**New to SurfArr? Read [Getting started](Getting-Started).** It walks through the three ways to use it, with pictures: just watch in your browser, run your own for Plex, Jellyfin, Emby and the apps, or make it yours with your own channels.
+
+![The SurfArr dashboard](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/dashboard-on-now.jpg)
+
+Or step by step:
+
 1. [Installation](Installation): get the container running
 2. [Connecting Media Servers](Connecting-Media-Servers): add the tuner to Plex, Jellyfin, Emby or an IPTV app
 3. [Channels](Channels): what's on and how the schedule works
