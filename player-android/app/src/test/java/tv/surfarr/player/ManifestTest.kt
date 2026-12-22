@@ -24,4 +24,10 @@ class ManifestTest {
         // this permission throws: the app crashed the moment it tuned (1.0.0)
         if (activity.contains("setWakeMode")) assertTrue("setWakeMode needs WAKE_LOCK", hasPermission("WAKE_LOCK"))
     }
+
+    @Test
+    fun theNoServerScreen() {
+        // An activity that isn't declared crashes the app when it opens
+        assertTrue("WebTvActivity must be in the manifest", manifest.contains("android:name=\".WebTvActivity\""))
+    }
 }

@@ -21,6 +21,8 @@
   };
 
   const state = { relay: '', base: '', name: 'SurfArr', channels: [], guide: new Map(), current: -1, pick: -1, player: null, attempts: 0, tunedAt: 0, lastTime: 0, lastMoved: 0, typed: '', timers: {} };
+  // "No server": the public SurfArr channels, played by the watch page in app mode
+  const API_WATCH_URL = 'https://www.surfarr.tv/watch.html?app=windows';
   const FIRST_PICTURE_MS = 60000; // a channel may wait for its video or its next keyframe
   const STALL_MS = 15000;
   const MAX_ATTEMPTS = 4;
@@ -54,8 +56,43 @@
     return tuners;
   }
 
+  // --- no server: the public channels -------------------------------------------------
+
+  function apiMode() { return !$('api-view').hidden; }
+
+  function watchWithoutServer() {
+    stop();
+    clearInterval(state.timers.guide);
+    store.set('mode', 'api');
+    for (const part of [el.setup, el.banner, el.controls, el.list, el.status, el.entry]) part.hidden = true;
+    const view = $('api-view');
+    view.hidden = false;
+    if (!view.src.startsWith(API_WATCH_URL)) view.src = API_WATCH_URL;
+    // Keys (channel up/down, numbers, Enter for the list) go to the page
+    view.addEventListener('load', () => { try { view.focus(); } catch { /* still clickable */ } }, { once: true });
+    view.focus();
+    document.title = 'SurfArr Player';
+    showApiBar();
+  }
+
+  function leaveApiMode() {
+    const view = $('api-view');
+    view.hidden = true;
+    view.removeAttribute('src');
+    $('api-bar').hidden = true;
+    store.set('mode', 'server');
+  }
+
+  function showApiBar() {
+    const bar = $('api-bar');
+    bar.hidden = false;
+    clearTimeout(state.timers.apiBar);
+    state.timers.apiBar = setTimeout(() => { bar.hidden = true; $('api-view').focus(); }, 4000);
+  }
+
   function showSetup(error) {
     stop();
+    if (apiMode()) leaveApiMode();
     el.setup.hidden = false;
     el.error.hidden = !error;
     el.error.textContent = error || '';
@@ -278,8 +315,9 @@
     if (index !== -1) tune(index);
   }
 
-  document.addEventListener('mousemove', wake);
+  document.addEventListener('mousemove', () => { if (apiMode()) showApiBar(); else wake(); });
   document.addEventListener('keydown', (e) => {
+    if (apiMode()) { if (e.key === 'F11') { e.preventDefault(); fullscreen(); } return; }
     if (!el.setup.hidden || e.ctrlKey || e.altKey || e.metaKey) return;
     wake();
     const listOpen = !el.list.hidden;
@@ -320,13 +358,23 @@
   el.volume.addEventListener('input', () => setVolume(Number(el.volume.value) / 100, false));
   $('setup-form').addEventListener('submit', (e) => { e.preventDefault(); if (el.address.value.trim()) connect(el.address.value.trim()); });
   $('setup-again').addEventListener('click', search);
+  $('setup-api').addEventListener('click', watchWithoutServer);
+  // The page in the frame says when its own controls come up, and passes on F11 and Esc
+  window.addEventListener('message', (e) => {
+    if (!apiMode() || e.origin !== new URL(API_WATCH_URL).origin || !e.data || e.data.type !== 'surfarr-app') return;
+    if (e.data.event === 'fullscreen') fullscreen();
+    showApiBar();
+  });
+  $('api-full').addEventListener('click', () => { fullscreen(); showApiBar(); });
+  $('api-server').addEventListener('click', () => { showSetup(''); search(); });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // --- start ------------------------------------------------------------------------------
 
   setVolume(Number(store.get('volume', '1')), store.get('muted', '0') === '1');
   const saved = store.get('tuner', '');
-  if (saved) connect(saved);
+  if (store.get('mode', '') === 'api') watchWithoutServer();
+  else if (saved) connect(saved);
   else {
     showSetup('');
     search().then((tuners) => { if (tuners.length === 1 && !el.setup.hidden) connect(tuners[0].baseUrl); });

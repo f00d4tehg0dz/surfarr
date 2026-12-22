@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "SurfArr Player",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "identifier": "tv.surfarr.player",
   "build": {
     "frontendDist": "../ui"
@@ -16,7 +16,8 @@
         "height": 760,
         "minWidth": 640,
         "minHeight": 400,
-        "center": true
+        "center": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
@@ -28,7 +29,7 @@
     "targets": ["nsis"],
     "publisher": "SurfArr",
     "shortDescription": "Watch your SurfArr channels",
-    "longDescription": "A TV player for SurfArr. Finds your SurfArr server on the network, shows its channels and guide, and plays them.",
+    "longDescription": "A TV player for SurfArr. Finds your SurfArr server on the network, shows its channels and guide, and plays them. No server? It plays the SurfArr channels straight from the internet.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "windows": {
       "digestAlgorithm": "sha256",

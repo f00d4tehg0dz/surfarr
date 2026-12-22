@@ -67,6 +67,10 @@ struct ContentView: View {
                 .onChange(of: typed) { value in
                     if value.count >= 4 { goToTyped() }
                 }
+
+            if model.watchingWithoutServer {
+                ApiTvView().environmentObject(model)
+            }
         }
         .animation(.easeInOut(duration: 0.2), value: showingInfo)
         .sheet(isPresented: $showingList) {
@@ -319,6 +323,15 @@ private struct SetupView: View {
                     Button("Back to watching") { model.closeSetup() }
                         .padding(.top, 8)
                 }
+                Divider().frame(maxWidth: 320).padding(.top, 16)
+                Text("**No server?** Watch the SurfArr channels straight from the internet. Nothing to install.")
+                    .font(.subheadline)
+                    .foregroundColor(muted)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 320)
+                Button("Watch without a server") { model.watchWithoutServer() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(accent)
             }
             .padding(24)
             .frame(maxWidth: .infinity)
