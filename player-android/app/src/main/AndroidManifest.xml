@@ -30,5 +30,10 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- No server: the public SurfArr channels in a web view -->
+        <activity
+            android:name=".WebTvActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false" />
     </application>
 </manifest>

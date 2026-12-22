@@ -14,4 +14,10 @@
     <string name="tuning">Tuning…</string>
     <string name="try_again">Try again</string>
     <string name="not_answering">This channel isn\'t answering</string>
+    <string name="no_server">No server? Watch the SurfArr channels straight from the internet. Nothing to install.</string>
+    <string name="watch_without_server">Watch without a server</string>
+    <string name="use_my_server">Use my server</string>
+    <string name="exit_app">Exit</string>
+    <string name="keep_watching">Keep watching</string>
+    <string name="api_offline">Can\'t reach the SurfArr channels. Check the internet connection.</string>
 </resources>

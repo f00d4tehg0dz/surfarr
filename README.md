@@ -83,6 +83,8 @@ SurfArr Player apps watch SurfArr directly, like a TV. They find the server on y
 
 They need SurfArr 2.1.19 or newer.
 
+**No server?** Each app has **Watch without a server** on its first screen. It plays the SurfArr channels straight from the internet, the same ones as [surfarr.tv/watch](https://surfarr.tv/watch.html), with nothing to install or set up. You can switch to your own server any time.
+
 ## Docs
 
 The [wiki](https://github.com/f00d4tehg0dz/surfarr/wiki) covers everything else:

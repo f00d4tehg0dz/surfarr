@@ -15,6 +15,8 @@ final class PlayerModel: ObservableObject {
 
     // Finding a server
     @Published var showingSetup = true
+    /// No server: the public SurfArr channels in a web view (ApiTvView)
+    @Published private(set) var watchingWithoutServer = false
     @Published var setupMessage = "Looking for SurfArr on your network…"
     @Published var found: [Scan.Found] = []
     @Published var setupError: String?
@@ -81,7 +83,10 @@ final class PlayerModel: ObservableObject {
             Task { @MainActor in self?.loadGuide() }
         })
 
-        if let saved = defaults.string(forKey: "tuner"), !saved.isEmpty {
+        if defaults.string(forKey: "mode") == "api" {
+            showingSetup = false
+            watchingWithoutServer = true
+        } else if let saved = defaults.string(forKey: "tuner"), !saved.isEmpty {
             connect(saved)
         } else {
             search(autoConnect: true)
@@ -176,6 +181,22 @@ final class PlayerModel: ObservableObject {
     func chooseServer() {
         showSetup(nil)
         search()
+    }
+
+    // MARK: no server
+
+    func watchWithoutServer() {
+        stop()
+        defaults.set("api", forKey: "mode")
+        showingSetup = false
+        status = nil
+        watchingWithoutServer = true
+    }
+
+    func leaveApiMode() {
+        defaults.set("server", forKey: "mode")
+        watchingWithoutServer = false
+        chooseServer()
     }
 
     /// Back from choosing a server, to what was on

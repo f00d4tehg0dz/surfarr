@@ -16,6 +16,10 @@ It also works with a real HDHomeRun tuner, as long as the tuner sends H.264.
 
 The server and the channel you were on are remembered. **Server** in the channel list goes back to choosing a server.
 
+### No server?
+
+Tap **Watch without a server** on the first screen. The app then plays the SurfArr channels straight from the internet, the same ones as [surfarr.tv/watch](https://surfarr.tv/watch.html), so there's nothing to set up. Surf the same way: up / down or CH+ / CH− change channel, OK or Guide opens the channel list, number keys tune, Info shows what's on. On a phone, tap the picture for CH −, Channels, CH + and Mute. Back on that screen offers **Use my server** to go back to a server. The app remembers which one you picked.
+
 On a SurfArr server the app asks for the stream with its clock kept running across the joins between videos (`/stream/<id>?timeline=continuous`, SurfArr 2.1.19 and newer), so one video follows the next without a stall. Older servers still play, but may pause at each new video until the app tunes again.
 
 ## Building

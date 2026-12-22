@@ -18,7 +18,9 @@ Open **[surfarr.tv/watch](https://surfarr.tv/watch.html)**, pick a channel from 
 
 ![The watch page on surfarr.tv](https://raw.githubusercontent.com/f00d4tehg0dz/surfarr/main/docs/images/watch-online.jpg)
 
-That's it. If you'd like the channels on your TV, in Plex or Jellyfin, or in an app, carry on to way 2.
+Rather have an app? The SurfArr Player apps for Windows, Android, Android TV, iPhone and iPad (from [Releases](https://github.com/f00d4tehg0dz/surfarr/releases)) do the same: pick **Watch without a server** on the first screen and surf with the remote, the arrow keys or a tap.
+
+That's it. If you'd like the channels in Plex or Jellyfin, or want to make your own, carry on to way 2.
 
 ---
 

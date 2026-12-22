@@ -2,6 +2,7 @@ package tv.surfarr.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -133,6 +134,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_tuner).setOnClickListener { showSetup(null); search() }
         findViewById<Button>(R.id.setup_connect).setOnClickListener { connectTyped() }
         findViewById<Button>(R.id.setup_again).setOnClickListener { search() }
+        findViewById<Button>(R.id.setup_api).setOnClickListener { watchWithoutServer() }
         setupAddress.setOnEditorActionListener { _, action, _ ->
             if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) { connectTyped(); true } else false
         }
@@ -144,7 +146,21 @@ class MainActivity : AppCompatActivity() {
         //   am start -n tv.surfarr.player/.MainActivity --es tuner 192.168.1.50:8888
         val given = intent?.getStringExtra("tuner").orEmpty()
         val saved = given.ifEmpty { prefs.getString("tuner", "").orEmpty() }
-        if (saved.isNotEmpty()) connect(saved) else { showSetup(null); search(autoConnect = true) }
+        when {
+            // "Use my server" from the no-server screen: show the server picker
+            intent?.getBooleanExtra("pickServer", false) == true -> { showSetup(null); search() }
+            given.isEmpty() && prefs.getString("mode", "") == "api" -> watchWithoutServer()
+            saved.isNotEmpty() -> connect(saved)
+            else -> { showSetup(null); search(autoConnect = true) }
+        }
+    }
+
+    // No server: the SurfArr channels straight from the internet (WebTvActivity)
+    private fun watchWithoutServer() {
+        stop()
+        prefs.edit().putString("mode", "api").apply()
+        startActivity(Intent(this, WebTvActivity::class.java))
+        finish()
     }
 
     override fun onStart() {

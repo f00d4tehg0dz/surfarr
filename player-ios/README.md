@@ -16,6 +16,10 @@ The server and the channel are remembered. **Server** in the channel list goes b
 
 **Finding the server.** iOS only lets an app send the HDHomeRun discovery broadcast with a permission Apple has to grant, so the app asks every address on your Wi-Fi network for `/discover.json` instead, on port 8888 (SurfArr) and then 80 (an HDHomeRun). iOS asks once whether the app may use the local network: it needs a yes. If the server is on another network, type its address.
 
+### No server?
+
+Tap **Watch without a server** on the first screen. The app then plays the SurfArr channels straight from the internet, the same ones as [surfarr.tv/watch](https://surfarr.tv/watch.html). Tap the picture for CH −, Channels, CH + and Mute; on an iPad keyboard the arrows change channel and the number keys tune. **Use my server** in the corner goes back to a server. The app remembers which one you picked.
+
 ## Building
 
 You need a Mac with Xcode 16 and [XcodeGen](https://github.com/yonaskolb/XcodeGen), which makes the Xcode project from `project.yml`:

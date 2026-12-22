@@ -19,6 +19,10 @@ Install it, start it, and it looks for your server. If it doesn't find one, type
 
 It remembers your server, your last channel and the volume.
 
+### No server?
+
+Click **Watch without a server** on the first screen. The player then plays the SurfArr channels straight from the internet, the same ones as [surfarr.tv/watch](https://surfarr.tv/watch.html): nothing to install or set up. Up / Down change channel, number keys tune, Enter opens the channel list, F11 is full screen. Move the mouse or tap the picture for **Use my server** to switch back. The player remembers which one you picked.
+
 ## How it's put together
 
 | Folder | What |

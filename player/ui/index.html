@@ -9,6 +9,14 @@
 <body>
   <video id="video" playsinline></video>
 
+  <!-- No server: the SurfArr channels straight from the public API (the watch page in app mode) -->
+  <iframe id="api-view" class="api-view" hidden title="SurfArr channels" allow="autoplay; encrypted-media; fullscreen"></iframe>
+  <div id="api-bar" class="api-bar" hidden>
+    <span>SurfArr channels from the internet</span>
+    <button type="button" id="api-full" title="Full screen (F11)">Full screen</button>
+    <button type="button" id="api-server" title="Use a SurfArr server instead">Use my server</button>
+  </div>
+
   <!-- What is on: shown when a channel is tuned and when the mouse moves -->
   <div id="banner" class="banner" hidden>
     <div class="banner-number" id="banner-number"></div>
@@ -58,6 +66,10 @@
       </form>
       <p id="setup-error" class="setup-error" hidden></p>
       <button type="button" id="setup-again" class="link">Search again</button>
+      <div class="setup-api">
+        <p><strong>No server?</strong> Watch the SurfArr channels straight from the internet. Nothing to install.</p>
+        <button type="button" id="setup-api">Watch without a server</button>
+      </div>
     </div>
   </section>
 

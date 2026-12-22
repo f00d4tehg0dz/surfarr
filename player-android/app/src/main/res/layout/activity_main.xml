@@ -336,6 +336,26 @@
                 android:textColor="@color/bad"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <!-- No server: the public channels (WebTvActivity) -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:gravity="center"
+                android:maxWidth="440dp"
+                android:text="@string/no_server"
+                android:textColor="@color/muted"
+                android:textSize="15sp" />
+
+            <Button
+                android:id="@+id/setup_api"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="@color/accent"
+                android:text="@string/watch_without_server"
+                android:textColor="#111111" />
         </LinearLayout>
     </ScrollView>
 </FrameLayout>
