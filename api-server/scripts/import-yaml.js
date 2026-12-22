@@ -59,6 +59,8 @@ const noFilter = args.includes('--no-filter');      // import everything, even o
 const strictFilter = args.includes('--strict');     // lower the drop threshold (more aggressive)
 const verbose = args.includes('--verbose');         // print every dropped video with its reason
 const loose = args.includes('--loose');             // don't require show name / episode no. / episode title
+// archive.org entries imported at the same time (--archive-workers N)
+const ARCHIVE_WORKERS = Math.max(1, Math.min(8, Number(args.includes('--archive-workers') ? args[args.indexOf('--archive-workers') + 1] : 4) || 4));
 
 // Episode titles fetched from Wikipedia (yaml/episode-titles/<show>.json)
 const { cachedEpisodeTitles: episodeTitlesFor } = require('./lib/episodeTitles');
@@ -250,6 +252,7 @@ const FILE_METADATA = {
   '80s-90s-commercials.yaml':  { decade: '80s', category: 'Commercials', standalone: '80s-90s-commercials' },
   'g4.yaml':                   { decade: '00s', category: 'Shows',       standalone: 'g4' },
   'reality-tv.yaml':           { decade: '00s', category: 'Shows',       standalone: 'reality-tv' },
+  'anime.yaml':                { decade: '90s', category: 'Cartoons',    standalone: 'anime' },
 };
 
 // Work out decade + category from a file name that isn't listed above:
@@ -598,7 +601,23 @@ async function processFile(filePath, fileMeta) {
   let totalErrors = 0;
   let totalFiltered = 0;
 
-  for (const entry of entries) {
+  // Progress with a rough time left, every 25 entries (long archive.org lists)
+  const startedAt = Date.now();
+  let done = 0;
+  const progress = () => {
+    // called before each entry, so "done" entries are finished
+    if (done > 0 && done % 25 === 0) {
+      const perEntry = (Date.now() - startedAt) / done;
+      const left = Math.round((perEntry * (entries.length - done)) / 60000);
+      console.log(`   ⏱  ${done}/${entries.length} done in ${filename}, about ${left < 60 ? `${left} min` : `${(left / 60).toFixed(1)} h`} left`);
+    }
+    done++;
+  };
+
+  // One entry: read it, filter it, write it. archive.org lists run a few at a
+  // time (each item is one small metadata call); YouTube lists stay one by one.
+  const handleEntry = async (entry) => {
+    progress();
     const { url, playlistId, videoId, isPlaylist, isArchive, showName } = entry;
 
     // For single videos, build canonical youtube.com/watch?v=ID URL
@@ -616,7 +635,7 @@ async function processFile(filePath, fileMeta) {
         if (ageMs < 23 * 3600 * 1000) { // < 23 hours
           console.log(`  ⏭  Skipping ${showName} (imported ${Math.floor(ageMs / 3600000)}h ago)`);
           totalSkipped++;
-          continue;
+          return;
         }
       }
     }
@@ -671,7 +690,7 @@ async function processFile(filePath, fileMeta) {
         );
 
         totalImported += count;
-        console.log(`     ✓ Upserted ${count} videos to MongoDB`);
+        console.log(`     ✓ ${showName}: upserted ${count} videos to MongoDB`);
       } else if (isDryRun && videos.length > 0) {
         console.log(`     [DRY RUN] Would upsert ${videos.length} videos`);
         totalImported += videos.length;
@@ -682,8 +701,14 @@ async function processFile(filePath, fileMeta) {
     }
 
     // Polite delay between playlists to avoid hammering YouTube
-    await new Promise((r) => setTimeout(r, 2000));
-  }
+    await new Promise((r) => setTimeout(r, entry.isArchive ? 250 : 2000));
+  };
+
+  const workers = entries.length > 1 && entries.every((e) => e.isArchive) ? ARCHIVE_WORKERS : 1;
+  let next = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < entries.length) await handleEntry(entries[next++]);
+  }));
 
   if (totalFiltered) console.log(`   🧹 ${totalFiltered} videos filtered out of ${filename}`);
   return { totalImported, totalSkipped, totalErrors, totalFiltered };
@@ -731,7 +756,7 @@ async function main() {
     }
     const basename = path.basename(absPath);
     // "<name>-vetted.yaml" / "<name>-extra.yaml" inherit <name>.yaml's decade/category/standalone
-    const baseMeta = FILE_METADATA[basename.replace(/-(vetted|extra)\.yaml$/, '.yaml')];
+    const baseMeta = FILE_METADATA[basename.replace(/-(vetted|extra|archive)\.yaml$/, '.yaml')];
     const meta = { ...(FILE_METADATA[basename] || baseMeta || metaFromFilename(basename) || { decade: decadeOverride || '90s', category: 'General' }) };
     if (decadeOverride) meta.decade = decadeOverride;
     filesToProcess = [{ filePath: absPath, meta }];
@@ -752,8 +777,8 @@ async function main() {
 
     // "<name>-vetted.yaml" files (output of vet-playlists.js) inherit <name>.yaml's metadata
     for (const dir of yamlSearchDirs) {
-      for (const f of fs.readdirSync(dir).filter((x) => /-vetted\.yaml$/.test(x) && !FILE_METADATA[x])) {
-        const baseMeta = FILE_METADATA[f.replace(/-vetted\.yaml$/, '.yaml')];
+      for (const f of fs.readdirSync(dir).filter((x) => /-(vetted|archive)\.yaml$/.test(x) && !FILE_METADATA[x])) {
+        const baseMeta = FILE_METADATA[f.replace(/-(vetted|archive)\.yaml$/, '.yaml')];
         if (!baseMeta) continue;
         const effectiveMeta = { ...baseMeta };
         if (decadeOverride) effectiveMeta.decade = decadeOverride;
@@ -764,7 +789,7 @@ async function main() {
     // Also discover any unlisted *.yaml files matching decade pattern
     for (const dir of yamlSearchDirs) {
       const allYamlFiles = fs.readdirSync(dir).filter(
-        (f) => f.endsWith('.yaml') && !FILE_METADATA[f] && !FILE_METADATA[f.replace(/-(vetted|extra)\.yaml$/, '.yaml')]
+        (f) => f.endsWith('.yaml') && !FILE_METADATA[f] && !FILE_METADATA[f.replace(/-(vetted|extra|archive)\.yaml$/, '.yaml')]
       );
       for (const f of allYamlFiles) {
         // "<decade>-<category>-anything.yaml" (e.g. 90s-cartoons-mine.yaml)

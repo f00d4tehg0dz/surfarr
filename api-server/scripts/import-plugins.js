@@ -339,7 +339,7 @@ async function main() {
         console.log(`   ✗ ${label}: ${entry.showName} — ${err.message}`);
       }
 
-      await sleep(1500);
+      await sleep(isArchive ? 300 : 1500); // archive.org items are one small call each
     }
 
     console.log(`   Total unique videos: ${allVideos.length}`);

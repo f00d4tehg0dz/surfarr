@@ -46,6 +46,7 @@ const STANDALONE_CHANNELS = [
   { id: 'ch-80s-90s-commercials',  slug: '80s-90s-commercials',  channelNumber: 106, name: '80s/90s Commercials',       decade: '80s', category: 'Commercials'  },
   { id: 'ch-g4',                   slug: 'g4',                   channelNumber: 107, name: 'G4',                        decade: '00s', category: 'Shows'        },
   { id: 'ch-reality-tv',           slug: 'reality-tv',           channelNumber: 108, name: 'Reality TV',                decade: '00s', category: 'Shows'        },
+  { id: 'ch-anime',                slug: 'anime',                channelNumber: 114, name: 'Anime',                     decade: '90s', category: 'Cartoons'     },
 ];
 
 // Index for O(1) lookup by either full id ("ch-fox-kids") or bare slug ("fox-kids")
@@ -62,13 +63,13 @@ function findStandalone(channelIdOrSlug) {
 
 const DISABLED_CHANNELS = new Set([
   // 60s
-  1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+  5, 7, 8, 9, 10, 12, 13,
   // 70s
-  14, 18, 20, 21, 22, 23, 25, 26,
+  18, 20, 21, 22, 23, 26,
   // 80s
-  27, 31, 33, 34, 35, 36, 38, 39,
+  31, 33, 34, 35, 36,
   // 90s
-  43, 45, 46, 47, 48, 51, 52,
+  43, 46, 47, 48,
   // 00s
   53, 56, 57, 59, 60, 61, 62, 64, 65,
   // 10s
