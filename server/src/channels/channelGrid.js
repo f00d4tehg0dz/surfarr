@@ -28,41 +28,28 @@ const CATEGORIES = [
 // Temporarily disabled channels — no content available yet.
 // Remove a channel number from this set to re-enable it.
 const DISABLED_CHANNELS = new Set([
-  1,   // 60s Shows
-  2,   // 60s Sitcoms
-  3,   // 60s Cartoons
   5,   // 60s Commercials
-  6,   // 60s Drama
   7,   // 60s Specials
   8,   // 60s Theme Songs
   9,   // 60s Trailers
   10,  // 60s Bumpers
-  11,  // 60s Kids
   12,  // 60s Documentary
   13,  // 60s Talk TV
-  14,  // 70s Shows
   18,  // 70s Commercials
   20,  // 70s Specials
   21,  // 70s Theme Songs
   22,  // 70s Trailers
   23,  // 70s Bumpers
-  25,  // 70s Documentary
   26,  // 70s Talk TV
-  27,  // 80s Shows
   31,  // 80s Commercials
   33,  // 80s Specials
   34,  // 80s Theme Songs
   35,  // 80s Trailers
   36,  // 80s Bumpers
-  38,  // 80s Documentary
-  39,  // 80s Talk TV
-  45,  // 90s Drama
   43,  // 90s Movies
   46,  // 90s Specials
   47,  // 90s Theme Songs
   48,  // 90s Trailers
-  51,  // 90s Documentary
-  52,  // 90s Talk TV
   53,  // 00s Shows
   56,  // 00s Movies
   57,  // 00s Commercials
@@ -123,6 +110,7 @@ const STANDALONE_CHANNELS = [
   { id: 'ch-80s-90s-commercials',  slug: '80s-90s-commercials',  channelNumber: 106, name: '80s/90s Commercials',       category: 'Commercials', decade: '80s' },
   { id: 'ch-g4',                   slug: 'g4',                   channelNumber: 107, name: 'G4',                        category: 'Shows',       decade: '00s' },
   { id: 'ch-reality-tv',           slug: 'reality-tv',           channelNumber: 108, name: 'Reality TV',                category: 'Shows',       decade: '00s' },
+  { id: 'ch-anime',                slug: 'anime',                channelNumber: 114, name: 'Anime',                     category: 'Cartoons',    decade: '90s' },
 ];
 
 function buildChannelGrid() {
